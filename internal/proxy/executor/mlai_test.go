@@ -503,3 +503,27 @@ func TestForwardMLAIRefusesEmptyCredential(t *testing.T) {
 		t.Fatal("an empty credential was accepted")
 	}
 }
+
+func TestMLAIRunIsDead(t *testing.T) {
+	if !mlaiRunIsDead(&proxy.UpstreamError{StatusCode: http.StatusUnauthorized}) {
+		t.Error("401 must count as a dead run")
+	}
+	if !mlaiRunIsDead(&proxy.UpstreamError{StatusCode: http.StatusTooManyRequests}) {
+		t.Error("429 must count as a dead run")
+	}
+	// The live platform answers 409 with this body when a cached run has been
+	// closed server-side; the JWT still looks valid, so status alone is not
+	// enough to tell.
+	body := []byte(`{"error":{"message":"This run has ended. Start a new task.","code":"run_finished","type":"run_finished"}}`)
+	if !mlaiRunIsDead(&proxy.UpstreamError{StatusCode: http.StatusConflict, Body: body}) {
+		t.Error("409 run_finished must count as a dead run")
+	}
+	// A 409 for any other reason is not a spent run and must not burn a new one.
+	other := []byte(`{"error":{"message":"conflict on project","code":"project_conflict"}}`)
+	if mlaiRunIsDead(&proxy.UpstreamError{StatusCode: http.StatusConflict, Body: other}) {
+		t.Error("an unrelated 409 was treated as a spent run")
+	}
+	if mlaiRunIsDead(&proxy.UpstreamError{StatusCode: http.StatusBadRequest}) {
+		t.Error("400 must not trigger a new run")
+	}
+}

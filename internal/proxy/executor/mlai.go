@@ -57,10 +57,8 @@ func ForwardMLAI(w http.ResponseWriter, req *Request) error {
 		if err == nil {
 			break
 		}
-		// A spent or revoked run answers 401/429. Drop it and replay once on a
-		// freshly minted run (mlai-proxy's `for attempt in range(2)`).
 		var ue *proxy.UpstreamError
-		if attempt == 0 && errors.As(err, &ue) && (ue.StatusCode == http.StatusUnauthorized || ue.StatusCode == http.StatusTooManyRequests) {
+		if attempt == 0 && errors.As(err, &ue) && mlaiRunIsDead(ue) {
 			ForgetMLAIRun(scope, folder, model)
 			fresh, rerr := ResolveMLAIRun(req.Ctx, do, scope, req.APIKey, model, folder)
 			if rerr != nil {
@@ -390,4 +388,29 @@ func splitEOL(line []byte) (body, eol []byte) {
 		return line[:len(line)-1], []byte("\n")
 	}
 	return line, nil
+}
+
+// mlaiRunIsDead reports whether an upstream refusal means the cached run token
+// is no longer usable, so the caller should mint a fresh one and replay once.
+//
+// Three signals, all observed against the live platform:
+//
+//   - 401 — the token is not valid (mlai-proxy's refresh trigger).
+//   - 429 — the run is rate-limited or exhausted (mlai-proxy's other trigger).
+//   - 409 run_finished — "This run has ended. Start a new task." A run that was
+//     minted earlier but has since been closed by the platform (budget reached,
+//     a newer run for the same project, or a server-side timeout) answers 409
+//     while still carrying a token whose JWT looks valid. mlai-proxy never sees
+//     this because it mints a new run on every budget trip; a gateway that
+//     caches runs across many conversations does, and without this the client
+//     got "This run has ended" for every request until the cache expired.
+func mlaiRunIsDead(ue *proxy.UpstreamError) bool {
+	switch ue.StatusCode {
+	case http.StatusUnauthorized, http.StatusTooManyRequests:
+		return true
+	case http.StatusConflict:
+		return bytes.Contains(ue.Body, []byte(`"run_finished"`)) ||
+			bytes.Contains(ue.Body, []byte("run has ended"))
+	}
+	return false
 }
