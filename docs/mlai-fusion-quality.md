@@ -144,3 +144,37 @@ judge and the judge now receives a usable budget.
 
 Not verified: an end-to-end quality improvement measurement (no held-out
 benchmark was run). The changes are evidence-backed, not benchmark-proven.
+
+## Live results: one-provider panel vs heterogeneous panel
+
+Two combos were created on the deployment and compared.
+
+| Combo | Panelists | Provider spread |
+|---|---|---|
+| `mlai-max` | `mlai/pixis-opus`, `pixis-sol`, `pixis` | one backend |
+| `mlai-moa` | `ea/GLM-5.3`, `ea/moonshotai/Kimi-K3`, `Felo/glm-5.3`, `mlai/pixis-opus` | river, Felo, ML AI |
+
+Judge for both: `mlai/pixis-opus`.
+
+Measured on the live gateway:
+
+- **Logic puzzle (contradictory truth-teller/liar).** Both combos answered
+  correctly ("inconsistent — 100 yes answers, not 60"). `mlai-max` 22 s,
+  `mlai-moa` 40 s. Single `pixis-opus` was also correct but less complete.
+- **Knowledge task (Redis pub/sub exactly-once failure modes).** Comparable
+  length (233 / 238 / 252 words) but the heterogeneous panel added material no
+  single answer produced: the pending-entries list and `XAUTOCLAIM` recovery,
+  the observation that pub/sub fan-out duplicates work when you scale workers,
+  and the failover bug where subscriptions are not replicated. `mlai-moa` also
+  named the non-Redis equivalents (SQS visibility timeout, RabbitMQ manual ack).
+  Costs: 17 s single, 32 s `ea/GLM-5.3`, 49 s `mlai-moa`.
+
+Interpretation: the heterogeneous panel is a real quality gain on knowledge
+tasks and no worse on logic. It costs roughly 1.5–3x the latency of one model.
+A same-provider panel is a self-consistency ensemble and buys much less — which
+is exactly what the MoA diversity ablation predicts.
+
+Note on the deployment's provider mix at the time: only `ea` (river), `Felo`
+and `mlai` had working chat credentials. `antigravity`/`agy-acp` connections
+returned 404/503 (they need re-OAuth) and several compatible nodes were
+unauthorized, so they could not be used as panelists.
