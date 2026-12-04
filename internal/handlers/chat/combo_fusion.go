@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"math/rand"
 	"net/http"
 	"strings"
 	"time"
@@ -87,25 +88,61 @@ func stripToolsForNonToolModel(body []byte) []byte {
 	return out
 }
 
-// buildJudgePrompt builds the fusion judge system prompt from panel answers.
-// Sources are anonymized so the judge weighs substance, not model reputation.
-// Matches JS buildJudgePrompt in combo.js.
+// buildJudgePrompt assembles the synthesis step.
+//
+// The prompt encodes the mitigation the LLM-as-a-judge literature asks for,
+// because a judge left to itself mostly measures position and verbosity:
+//
+//   - Sources are anonymous and their order is shuffled, so "Source 1" is not a
+//     reliable win and no panelist is advantaged by arriving first (position
+//     bias is confirmed and varies per task in "Judging the Judges", and the
+//     standard mitigation is to not present a stable order).
+//   - The judge is told not to reward length: verbosity bias is the other
+//     measured failure of LLM judges.
+//   - It must fix errors rather than pick a winner. MoA's ablation shows
+//     synthesis beats an LLM ranker that merely selects one answer, which is
+//     why this is a merge instruction and not a "choose the best" one.
+//   - It may not introduce facts absent from the panel; a judge that "improves"
+//     by inventing is the hallucination path, not the accuracy path.
 func buildJudgePrompt(answers []fusionAnswer) string {
+	order := shuffledIndexes(len(answers))
 	var panel strings.Builder
-	for i, a := range answers {
-		panel.WriteString(fmt.Sprintf("[Source %d]\n%s\n\n", i+1, a.text))
+	for pos, idx := range order {
+		panel.WriteString(fmt.Sprintf("[Source %d]\n%s\n\n", pos+1, answers[idx].text))
 	}
 
-	return fmt.Sprintf(`You are the JUDGE in a model-fusion panel. %d expert models independently answered the user's most recent request. Their responses are below, anonymized by source.
+	return fmt.Sprintf(`You are the JUDGE in a model-fusion panel. %d expert models independently answered the user's most recent request. Their responses are anonymized below and appear in random order.
 
 Do NOT mention that multiple models were used, and do NOT refer to the sources. Produce ONE authoritative final answer addressed directly to the user.
+Rules:
+- Do not reward length. A longer answer is not a better one; prefer the shortest answer that is complete and correct.
+- Do not assume the first source is the best or the last is the most refined. Order carries no information.
+- Fix errors rather than vote. Where sources disagree, decide from the substance of the claim, and when you genuinely cannot, state the uncertainty instead of inventing a resolution.
+- Do not introduce facts that no source supports. Synthesis may reorder, compress and reconcile; it may not add new claims.
 
-First, internally analyze the panel along these dimensions: consensus (points most sources agree on — treat as higher-confidence), contradictions (where they disagree — resolve with your own judgment), partial coverage, unique insights only one source surfaced, and blind spots every source missed. Then write the best possible final answer grounded in that analysis — more complete and correct than any single response, with no filler.
-
+Work through these dimensions internally (do not print them): consensus (agreement across sources — higher confidence), contradictions (resolve on merit), partial coverage (fill gaps only from what the sources support), unique insights (keep them if they hold up), and blind spots every source missed (say so if it matters).
 === PANEL RESPONSES ===
 %s=== END PANEL RESPONSES ===
-
 Now write the final answer to the user's original request.`, len(answers), panel.String())
+}
+
+// shuffledIndexes returns 0..n-1 in a randomized order.
+//
+// Randomizing the presentation order (instead of relying on the caller's
+// slice order, which is the combo's model order) is what keeps the judge from
+// learning "Source 1 wins": the same set of answers is judged without a stable
+// positional cue, which is exactly the control the position-bias studies use.
+func shuffledIndexes(n int) []int {
+	idx := make([]int, n)
+	for i := range idx {
+		idx[i] = i
+	}
+	if n < 2 {
+		return idx
+	}
+	r := rand.New(rand.NewSource(time.Now().UnixNano()))
+	r.Shuffle(n, func(i, j int) { idx[i], idx[j] = idx[j], idx[i] })
+	return idx
 }
 
 // collectPanel gathers panel responses with quorum-grace timing.
@@ -280,4 +317,94 @@ func appendUserTurn(body []byte, content string) []byte {
 		return body
 	}
 	return out
+}
+
+// fusionMaxTokensFloor is the output budget a panelist gets when the client did
+// not ask for one. Reasoning models spend the budget inside their thinking
+// first, so a small ceiling yields an empty answer with finish_reason "length":
+// measured on ML AI Code, max_tokens=400 was consumed entirely by reasoning and
+// content came back as "". The floor leaves room for both.
+const fusionMaxTokensFloor = 8192
+
+// preparePanelBody adapts the client body for one panelist.
+//
+// Two changes, both measured rather than stylistic:
+//
+//   - stream is forced off (fusion reads whole answers), and tools are stripped.
+//   - max_tokens gets a floor. A reasoning-only upstream burns the client's
+//     small budget on thinking and returns empty content, which a judge then
+//     sees as "this panelist produced nothing".
+//   - temperature becomes 0.8 for a panelist that was given 0 (the default):
+//     every ML AI Code model resolves to the same backend, so a deterministic
+//     panel is one answer repeated N times. MoA and self-consistency both show
+//     that diverse proposers beat identical ones, and temperature 0.7–0.8 is
+//     the setting the self-consistency paper used for its sampled paths.
+func preparePanelBody(body []byte, diversify bool) []byte {
+	var m map[string]any
+	if err := json.Unmarshal(body, &m); err != nil || m == nil {
+		return body
+	}
+	m["stream"] = false
+	delete(m, "tools")
+	delete(m, "tool_choice")
+	if hasNoPositiveMaxTokens(m, "max_tokens", "max_completion_tokens") {
+		m["max_tokens"] = fusionMaxTokensFloor
+	}
+	if diversify && isZeroTemperature(m, "temperature", "top_p") {
+		m["temperature"] = 0.8
+	}
+	out, err := json.Marshal(m)
+	if err != nil {
+		return body
+	}
+	return out
+}
+
+func hasNoPositiveMaxTokens(m map[string]any, keys ...string) bool {
+	for _, k := range keys {
+		if v, ok := m[k]; ok && numberPositive(v) {
+			return false
+		}
+	}
+	return true
+}
+
+func numberPositive(v any) bool {
+	switch n := v.(type) {
+	case float64:
+		return n > 0
+	case int:
+		return n > 0
+	case int64:
+		return n > 0
+	}
+	return false
+}
+
+// isZeroTemperature reports whether the client pinned the sampling to
+// deterministic (or near-deterministic), which a diverse panel must not inherit.
+func isZeroTemperature(m map[string]any, tempKey, topPKey string) bool {
+	if v, ok := m[tempKey]; ok {
+		if numberPositive(v) {
+			return false
+		}
+	}
+	if v, ok := m[topPKey]; ok {
+		if f, ok := toFloat(v); ok && f > 0 && f < 1 {
+			return false
+		}
+	}
+	return true
+}
+
+func toFloat(v any) (float64, bool) {
+	switch n := v.(type) {
+	case float64:
+		return n, true
+	case int:
+		return float64(n), true
+	case int64:
+		return float64(n), true
+	}
+	return 0, false
 }

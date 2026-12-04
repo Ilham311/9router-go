@@ -71,11 +71,20 @@ func (h *ChatHandler) handleFusion(ctx context.Context, w http.ResponseWriter, b
 	panelBody["stream"] = false
 	delete(panelBody, "tools")
 	delete(panelBody, "tool_choice")
+	// A reasoning-only panelist spends the budget inside its thinking and
+	// returns empty content when the ceiling is small. Floor it here so the
+	// judge always sees an answer to work with.
+	if hasNoPositiveMaxTokens(panelBody, "max_tokens", "max_completion_tokens") {
+		panelBody["max_tokens"] = fusionMaxTokensFloor
+	}
 	panelJSON, err := json.Marshal(panelBody)
 	if err != nil {
 		handlerutil.WriteJSONError(cw, http.StatusInternalServerError, "failed to marshal panel body")
 		return
 	}
+	// Each panelist is asked for a diverse path: the same request at
+	// temperature 0 from N models of one backend is one sample, not a panel.
+	panelJSON = preparePanelBody(panelJSON, true)
 
 	// Fan-out panel calls (ctx aborts stragglers the panel moves on without).
 	ft := fusionDefaults
@@ -123,6 +132,16 @@ func (h *ChatHandler) handleFusion(ctx context.Context, w http.ResponseWriter, b
 		return
 	}
 	ub["model"] = judgeModel
+	// The judge writes a whole answer after reading N of them, so it needs
+	// more room than a panelist, and it must not inherit the client's
+	// deterministic sampling: judging at temperature 0 makes position bias
+	// (favoring whichever answer came first) the deciding factor.
+	if hasNoPositiveMaxTokens(ub, "max_tokens", "max_completion_tokens") {
+		ub["max_tokens"] = fusionMaxTokensFloor
+	}
+	if isZeroTemperature(ub, "temperature", "top_p") {
+		ub["temperature"] = 0.3
+	}
 	ctx = h.applyJailbreak(ctx, ub, comboName, judgeModel)
 	if isStream {
 		ub["stream"] = true
