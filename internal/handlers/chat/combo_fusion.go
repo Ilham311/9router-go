@@ -326,6 +326,12 @@ func appendUserTurn(body []byte, content string) []byte {
 // content came back as "". The floor leaves room for both.
 const fusionMaxTokensFloor = 8192
 
+// fusionJudgeMinTokens is the budget handed to the synthesizing call. It is
+// deliberately larger than the client's and larger than a panelist's: the judge
+// reads every panel answer and then reasons before writing, and on ML AI Code a
+// single such turn spent ~8000 reasoning tokens before any content appeared.
+const fusionJudgeMinTokens = 16384
+
 // preparePanelBody adapts the client body for one panelist.
 //
 // Two changes, both measured rather than stylistic:
@@ -358,6 +364,19 @@ func preparePanelBody(body []byte, diversify bool) []byte {
 		return body
 	}
 	return out
+}
+
+// hasSufficientMaxTokens reports whether the body already asks for at least
+// floor tokens, so an explicit larger budget is never reduced.
+func hasSufficientMaxTokens(m map[string]any, floor int, keys ...string) bool {
+	for _, k := range keys {
+		if v, ok := m[k]; ok {
+			if f, ok := toFloat(v); ok && f >= float64(floor) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func hasNoPositiveMaxTokens(m map[string]any, keys ...string) bool {
@@ -407,4 +426,61 @@ func toFloat(v any) (float64, bool) {
 		return float64(n), true
 	}
 	return 0, false
+}
+
+// judgeAnswerUsable reports whether the judge's whole response is worth sending
+// to the client. A reasoning-only backend that exhausts its budget answers
+// content:null with finish_reason "length"; that is not an answer, and the
+// caller has already paid for it.
+func judgeAnswerUsable(body []byte) bool {
+	if len(body) == 0 {
+		return false
+	}
+	var resp struct {
+		Choices []struct {
+			Message struct {
+				Content string `json:"content"`
+			} `json:"message"`
+			FinishReason string `json:"finish_reason"`
+		} `json:"choices"`
+	}
+	if err := json.Unmarshal(body, &resp); err != nil {
+		return false
+	}
+	if len(resp.Choices) == 0 {
+		return false
+	}
+	// A tool call is a valid answer even with empty content.
+	if strings.Contains(string(body), `"tool_calls"`) {
+		return true
+	}
+	return strings.TrimSpace(resp.Choices[0].Message.Content) != ""
+}
+
+// strongestPanelAnswer picks the panel answer to serve when the judge fails.
+// Length is the only signal available without a second judge call, and a
+// truncated or empty panelist is already filtered out before this runs.
+func strongestPanelAnswer(answers []fusionAnswer) fusionAnswer {
+	best := answers[0]
+	for _, a := range answers[1:] {
+		if len(a.text) > len(best.text) {
+			best = a
+		}
+	}
+	return best
+}
+
+// publishBuffered copies a buffered single-model response to the client.
+func publishBuffered(w http.ResponseWriter, buf *responseBuffer) {
+	for k, vs := range buf.header {
+		for _, v := range vs {
+			w.Header().Add(k, v)
+		}
+	}
+	code := buf.code
+	if code == 0 {
+		code = http.StatusOK
+	}
+	w.WriteHeader(code)
+	_, _ = w.Write(buf.body.Bytes())
 }

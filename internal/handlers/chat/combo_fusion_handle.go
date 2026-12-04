@@ -132,13 +132,18 @@ func (h *ChatHandler) handleFusion(ctx context.Context, w http.ResponseWriter, b
 		return
 	}
 	ub["model"] = judgeModel
-	// The judge writes a whole answer after reading N of them, so it needs
-	// more room than a panelist, and it must not inherit the client's
-	// deterministic sampling: judging at temperature 0 makes position bias
-	// (favoring whichever answer came first) the deciding factor.
-	if hasNoPositiveMaxTokens(ub, "max_tokens", "max_completion_tokens") {
-		ub["max_tokens"] = fusionMaxTokensFloor
+	// The judge writes a whole answer after reading N of them, so it needs room
+	// of its own. The client's budget describes the single answer it expects;
+	// inheriting it here means a small ceiling (8000 tokens of reasoning is
+	// normal for this backend) leaves the judge with nothing to say after
+	// thinking, and the client receives content:null with finish_reason
+	// "length" — an empty answer where a synthesized one was promised.
+	if !hasSufficientMaxTokens(ub, fusionJudgeMinTokens, "max_tokens", "max_completion_tokens") {
+		ub["max_tokens"] = fusionJudgeMinTokens
+		delete(ub, "max_completion_tokens")
 	}
+	// Judging at temperature 0 makes position bias the deciding factor: with
+	// near-identical panel answers it resolves a tie on whoever arrived first.
 	if isZeroTemperature(ub, "temperature", "top_p") {
 		ub["temperature"] = 0.3
 	}
@@ -160,5 +165,18 @@ func (h *ChatHandler) handleFusion(ctx context.Context, w http.ResponseWriter, b
 		handlerutil.WriteJSONError(cw, http.StatusBadGateway, fmt.Sprintf("unresolved judge model: %s", judgeModel))
 		return
 	}
-	h.handleSingleModel(ctx, cw, judgeJSON, modelInfo, isStream, translateResponse)
+
+	// The judge is the synthesis, so when it produces nothing usable the caller
+	// must not receive content:null after paying for the panel and the judge's
+	// reasoning. The strongest panel answer was already generated and paid for;
+	// serving it is strictly better than an empty completion.
+	jw := &responseBuffer{header: http.Header{}}
+	h.handleSingleModel(ctx, jw, judgeJSON, modelInfo, false, translateResponse)
+	if judgeAnswerUsable(jw.body.Bytes()) {
+		publishBuffered(cw, jw)
+		return
+	}
+	log.Warn("fusion", "judge produced no usable answer; serving the strongest panel answer", "judge", judgeModel)
+	best := strongestPanelAnswer(answers)
+	h.handleComboFallback(ctx, cw, body, []string{best.model}, "fallback", isStream, translateResponse, comboName, stickyLimit)
 }

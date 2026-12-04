@@ -91,3 +91,47 @@ func TestShuffledIndexesIsAPermutation(t *testing.T) {
 		seen[v] = true
 	}
 }
+
+// A reasoning backend that runs out of budget answers content:null with
+// finish_reason "length". That must not be forwarded as the synthesis.
+func TestJudgeAnswerUsable(t *testing.T) {
+	empty := []byte(`{"choices":[{"message":{"content":null},"finish_reason":"length"}]}`)
+	if judgeAnswerUsable(empty) {
+		t.Error("an empty judge answer was treated as usable")
+	}
+	blank := []byte(`{"choices":[{"message":{"content":"   "}}]}`)
+	if judgeAnswerUsable(blank) {
+		t.Error("a whitespace-only judge answer was treated as usable")
+	}
+	good := []byte(`{"choices":[{"message":{"content":"9 remain."},"finish_reason":"stop"}]}`)
+	if !judgeAnswerUsable(good) {
+		t.Error("a real judge answer was rejected")
+	}
+	// A tool call is a valid answer even when content is null.
+	tool := []byte(`{"choices":[{"message":{"content":null,"tool_calls":[{"id":"1"}]}}]}`)
+	if !judgeAnswerUsable(tool) {
+		t.Error("a tool-call answer was rejected")
+	}
+	if judgeAnswerUsable(nil) || judgeAnswerUsable([]byte("not json")) {
+		t.Error("garbage was treated as a usable answer")
+	}
+}
+
+func TestStrongestPanelAnswerPicksLongest(t *testing.T) {
+	got := strongestPanelAnswer([]fusionAnswer{{model: "a", text: "short"}, {model: "b", text: "a much longer answer"}, {model: "c", text: "mid"}})
+	if got.model != "b" {
+		t.Errorf("picked %q, want the longest answer's model", got.model)
+	}
+}
+
+// The judge must get its own budget rather than inherit a small client one.
+func TestJudgeBudgetIsNotTheClients(t *testing.T) {
+	body := map[string]any{"max_tokens": float64(16)}
+	if hasSufficientMaxTokens(body, fusionJudgeMinTokens, "max_tokens", "max_completion_tokens") {
+		t.Error("a 16-token client budget was treated as enough for the judge")
+	}
+	body = map[string]any{"max_tokens": float64(32000)}
+	if !hasSufficientMaxTokens(body, fusionJudgeMinTokens, "max_tokens", "max_completion_tokens") {
+		t.Error("a larger explicit budget was not honoured")
+	}
+}
