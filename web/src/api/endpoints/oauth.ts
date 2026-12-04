@@ -22,6 +22,17 @@ const oauthEndpoints = {
     request<{ url: string; redirectUrl: string; authUrl: string; state: string; redirectUri: string }>(
       `/api/oauth/antigravity/authorize?redirect_uri=${encodeURIComponent(redirectUri)}${proxy ? '&proxy=1' : ''}`,
     ),
+  // ML AI Code: loopback PKCE consent, completed with the code the consent page
+  // shows. There is no client secret and no generic exchange endpoint.
+  getMLAIAuthorizeUrl: () =>
+    request<{ url: string; authUrl: string; redirectUrl: string; state: string; port: number }>(
+      '/api/oauth/mlai/authorize',
+    ),
+  mlaiComplete: (state: string, code: string) =>
+    request<{ success: boolean; email?: string }>('/api/oauth/mlai/complete', {
+      method: 'POST',
+      body: JSON.stringify({ state, code }),
+    }),
   antigravityExchange: (code: string, redirectUri: string, state?: string) =>
     request<{ success: boolean; error?: string }>('/api/oauth/antigravity/exchange', {
       method: 'POST',

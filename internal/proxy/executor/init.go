@@ -93,6 +93,11 @@ func RegisterAll() {
 	Register("qoder-cn", func() Executor { return ForwardQoder })
 	Register("qoder-team", func() Executor { return ForwardQoder })
 	Register("alims-intl", func() Executor { return ForwardOpenAI })
+	// mlai (ML AI Code) does not accept a static API key: the connection holds a
+	// device token that is traded per model for a ~12h run token, and the
+	// upstream always sees the wire model `mlai-code`, so both the credential
+	// exchange and the model rewrite need their own executor.
+	Register("mlai", func() Executor { return ForwardMLAI })
 	Register("api-airforce", func() Executor { return ForwardOpenAI })
 	Register("baidu", func() Executor { return ForwardOpenAI })
 	Register("bazaarlink", func() Executor { return ForwardOpenAI })

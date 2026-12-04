@@ -523,6 +523,14 @@ var KnownProviders = map[string]ProviderConfig{
 		AuthHeader: "Authorization",
 		AuthScheme: "bearer",
 	},
+	// ML AI Code (code.ml.ai). Not an API key: the connection stores a device
+	// token (mlaid_…) that the executor trades for a per-model run token, so
+	// the bearer below is filled in by ForwardMLAI, not by the passthrough.
+	"mlai": {
+		BaseURL:    "https://code.ml.ai/api/model/v1/chat/completions",
+		AuthHeader: "Authorization",
+		AuthScheme: "bearer",
+	},
 	"groq": {
 		BaseURL:    "https://api.groq.com/openai/v1/chat/completions",
 		AuthHeader: "Authorization",

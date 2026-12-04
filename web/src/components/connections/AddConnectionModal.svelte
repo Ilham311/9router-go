@@ -90,7 +90,9 @@
           ? 'Cookie Value'
           : providerId === 'qoder'
             ? 'Personal Access Token (PAT)'
-            : 'API Key'
+            : providerId === 'mlai'
+              ? 'Device Token'
+              : 'API Key'
   )
   let credentialPlaceholder = $derived(
     isMistral && formMistralUsageType === 'vibe'
@@ -107,9 +109,11 @@
           ? 'xai-...'
           : providerId === 'qoder'
             ? 'pt-...'
-            : usesAwsCredentialForm
-              ? 'AWS secret access key'
-              : ''
+            : providerId === 'mlai'
+              ? 'mlaid_... from ~/.mlai/.device-token after `mlai login`'
+              : usesAwsCredentialForm
+                ? 'AWS secret access key'
+                : ''
   )
   let modalTitle = $derived(`Add ${providerName || providerId} ${credentialLabel}`)
 
@@ -800,6 +804,21 @@
                     Open {providerWebsite.replace(/^https?:\/\//, '')}
                   </a>
                 {/if}
+              </p>
+            {/if}
+
+            <!--
+              ML AI Code has no API key and no dashboard-side browser sign-in:
+              the credential is the device token `mlai login` writes to the
+              machine running the CLI. Say so here, with the one command that
+              produces it, or the "Device Token" field is a dead end.
+            -->
+            {#if providerId === 'mlai'}
+              <p class="text-xs text-text-muted">
+                Run <code class="px-1 py-0.5 rounded bg-surface-3">curl -fsSL https://code.ml.ai/cli/install.sh | sh</code>
+                then <code class="px-1 py-0.5 rounded bg-surface-3">mlai login</code> (opens a browser), and paste the
+                token from <code class="px-1 py-0.5 rounded bg-surface-3">~/.mlai/.device-token</code>.
+                It signs in the account; each model gets its own short-lived run token automatically.
               </p>
             {/if}
 

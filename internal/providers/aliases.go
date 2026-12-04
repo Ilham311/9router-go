@@ -83,6 +83,10 @@ var ProviderAliasMap = map[string]string{
 	"kr":             "kiro",
 	"mimo":           "xiaomi-mimo",
 	"mm":             "minimax",
+	// ML AI Code. The id doubles as the published prefix, so only the
+	// hyphenated form is a real alias; a self-mapping entry would be refused
+	// by TestProviderAliasMap_NoSelfCycle.
+	"ml-ai": "mlai",
 	// MiniMax Code (mcode). Upstream publishes the China entry as "mm", which
 	// this table already carries for the API-key `minimax` provider and which
 	// therefore keeps resolving there; `mmc` is the unambiguous prefix for the
