@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"9router/proxy/internal/constants"
+	"9router/proxy/internal/providers"
 	"9router/proxy/internal/proxy"
 )
 
@@ -28,8 +29,8 @@ func ForwardMLAI(w http.ResponseWriter, req *Request) error {
 		return fmt.Errorf("mlai: no provider config")
 	}
 	model := mlaiRequestedModel(req)
-	if strings.TrimSpace(req.APIKey) == "" {
-		return fmt.Errorf("mlai: connection has no device token")
+	if problem := providers.MLAICredentialProblem(req.APIKey); problem != "" {
+		return fmt.Errorf("mlai: %s", problem)
 	}
 	// Refuse before spending a run: the platform binds a run to the model, so a
 	// frontier model with no credits would burn a run start to learn what

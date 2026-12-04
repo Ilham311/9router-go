@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -346,5 +347,45 @@ func TestHandleCreateConnection_CompatibleNodeMissing(t *testing.T) {
 	}
 	if len(conns) != 0 {
 		t.Fatalf("missing node must not create a connection, got %d", len(conns))
+	}
+}
+
+// A run token (mlrun_…) is not the ML AI Code account credential: it expires in
+// about 12 hours and then every turn fails with 401. Saving one silently would
+// produce a connection that works during setup and dies overnight, so the
+// boundary refuses it and says which token to paste instead.
+func TestHandleCreateConnection_RefusesMLAIRunToken(t *testing.T) {
+	repo, cleanup := setupTestDB(t)
+	defer cleanup()
+	router := setupTestRouter(repo)
+
+	rec := postConnection(t, router, `{
+		"provider": "mlai",
+		"authType": "apikey",
+		"name": "ML AI Code",
+		"apiKey": "mlrun_expired-soon"
+	}`)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("a run token was accepted: %d (%s)", rec.Code, rec.Body.String())
+	}
+	body := rec.Body.String()
+	if !strings.Contains(body, "mlrun_") || !strings.Contains(body, "mlaid_") {
+		t.Errorf("the refusal does not name both token kinds: %s", body)
+	}
+}
+
+func TestHandleCreateConnection_AcceptsMLAIDeviceToken(t *testing.T) {
+	repo, cleanup := setupTestDB(t)
+	defer cleanup()
+	router := setupTestRouter(repo)
+
+	rec := postConnection(t, router, `{
+		"provider": "mlai",
+		"authType": "apikey",
+		"name": "ML AI Code",
+		"apiKey": "mlaid_account-token"
+	}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("a device token was refused: %d (%s)", rec.Code, rec.Body.String())
 	}
 }

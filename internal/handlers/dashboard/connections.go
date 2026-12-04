@@ -504,6 +504,17 @@ func (h *DashboardHandler) HandleCreateConnection(w http.ResponseWriter, r *http
 			apiKey = k
 		}
 	}
+	// Refuse the wrong ML AI credential at the boundary. A run token (mlrun_…)
+	// works for ~12h and then every turn fails with 401, which reads as a
+	// broken provider rather than as the wrong token. Saving it here would
+	// also mean the probe's own warning is the only thing standing between the
+	// operator and a connection that dies overnight.
+	if req.Provider == providers.MLAIProviderID {
+		if problem := providers.MLAICredentialProblem(apiKey); problem != "" {
+			handlerutil.WriteJSONError(w, http.StatusBadRequest, problem)
+			return
+		}
+	}
 	if apiKey != "" {
 		// gemini-web's credential is the whole site Cookie header, and the
 		// modal hands it over as apiKey. A paste is often a Cookie-Editor JSON

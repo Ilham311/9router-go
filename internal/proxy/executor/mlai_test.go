@@ -7,11 +7,13 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"9router/proxy/internal/providers"
 	"9router/proxy/internal/proxy"
 )
 
@@ -468,5 +470,36 @@ func TestMLAIScopeFallsBackToTokenHash(t *testing.T) {
 	}
 	if mlaiScope("conn:x", "mlaid_aaa") == mlaiScope("conn:y", "mlaid_aaa") {
 		t.Error("distinct connections collapsed to one scope")
+	}
+}
+
+func TestForwardMLAIRefusesRunToken(t *testing.T) {
+	// A run token must be refused before any upstream call: it would work for
+	// a few hours and then fail with 401, which looks like a broken provider.
+	req := &Request{
+		Ctx:      context.Background(),
+		APIKey:   "mlrun_abc",
+		Body:     []byte(`{"model":"pixis-opus","messages":[{"role":"user","content":"hi"}]}`),
+		Config:   &providers.ProviderConfig{},
+		Provider: "mlai",
+	}
+	err := ForwardMLAI(httptest.NewRecorder(), req)
+	if err == nil {
+		t.Fatal("a run token was accepted")
+	}
+	if !strings.Contains(err.Error(), "mlrun_") || !strings.Contains(err.Error(), "mlaid_") {
+		t.Errorf("the refusal does not explain the token kinds: %v", err)
+	}
+}
+
+func TestForwardMLAIRefusesEmptyCredential(t *testing.T) {
+	req := &Request{
+		Ctx:      context.Background(),
+		Body:     []byte(`{"model":"pixis-opus"}`),
+		Config:   &providers.ProviderConfig{},
+		Provider: "mlai",
+	}
+	if err := ForwardMLAI(httptest.NewRecorder(), req); err == nil {
+		t.Fatal("an empty credential was accepted")
 	}
 }

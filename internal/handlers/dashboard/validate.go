@@ -1080,8 +1080,8 @@ func validateMLAI(ctx context.Context, apiKey string, psd map[string]any) valida
 	if token == "" {
 		token = psdStr(psd, "accessToken")
 	}
-	if token == "" {
-		return validateOutcome{supported: true, message: "ML AI Code device token is empty — run `mlai login` and paste the mlaid_... token"}
+	if problem := providers.MLAICredentialProblem(token); problem != "" {
+		return validateOutcome{supported: true, message: problem}
 	}
 	do := executor.MLAIDoer(func(innerCtx context.Context, method, rawURL string, headers map[string]string, body []byte) (int, []byte, error) {
 		return validateProbeDo(innerCtx, method, rawURL, headers, body)
