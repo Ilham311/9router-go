@@ -85,6 +85,13 @@ type thinkingPattern struct {
 // patternThinking is ordered; the first match wins
 // (thinkingLevels.js:38).
 var patternThinking = []thinkingPattern{
+	// ML AI Code accepts only the four classic efforts. Probed live against
+	// code.ml.ai: `minimal`, `xhigh` and `max` each answer
+	// 400 upstream_400 "The model rejected the request", while none/low/medium/
+	// high succeed. The openai format default advertises `minimal` and `xhigh`,
+	// so without this override the dashboard offered three levels that every
+	// request would fail on.
+	{Provider: "mlai", Pattern: "*", Levels: []string{"none", "low", "medium", "high"}},
 	// Gemini Omni accepts only HIGH and LOW — AI Studio answers 400 "protocol
 	// error 3: 'medium' is not a supported thinking level for this model.
 	// Allowed values are: high, low." Declaring HIGH alone (rather than
