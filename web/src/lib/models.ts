@@ -98,6 +98,7 @@ export const PROVIDER_ID_TO_ALIAS: Record<string, string> = {
   "minimax-code": "mmc",
   "minimax-code-global": "mmg",
   "mistral": "mistral",
+  "mlai": "mlai",
   "mmf": "mmf",
   "muse": "muse",
   "nan": "nan",
@@ -7392,6 +7393,33 @@ export const BUILTIN_MODELS_BY_PROVIDER: Record<string, ProviderModel[]> = {
       "id": "hunyuan-t1-latest",
       "name": "Hunyuan T1 Latest",
       "contextLength": 256000
+    }
+  ],
+  // ML AI Code (code.ml.ai) serves these four credit-free models. The upstream
+  // /models endpoint only reports the wire model `mlai-code`, so the list is
+  // the catalog the platform documents as needing no frontier credits; the
+  // frontier ids are refused with a 402 upstream and are therefore not
+  // published in the dashboard.
+  "mlai": [
+    {
+      "id": "pixis-opus",
+      "name": "Pixis Opus (Opus 5.5R)",
+      "thinking": true
+    },
+    {
+      "id": "pixis",
+      "name": "Pixis",
+      "thinking": true
+    },
+    {
+      "id": "pixis-sol",
+      "name": "Pixis Sol (GPT 6.1R Sol)",
+      "thinking": true
+    },
+    {
+      "id": "ml-ai-forge",
+      "name": "ML.ai Forge",
+      "thinking": true
     }
   ],
   "morph": [

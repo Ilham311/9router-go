@@ -1684,6 +1684,23 @@ func (h *DashboardHandler) writeConnectionModels(w http.ResponseWriter, r *http.
 		return
 	}
 
+	// ML AI Code's public /models feed reports only the wire model `mlai-code`,
+	// which no client can ask for: the platform binds a run to one of the
+	// account's models. Answer with the credit-free catalogue the gateway
+	// routes instead, so "Check latest models" names real, sendable ids.
+	if conn.Provider == providers.MLAIProviderID {
+		items := make([]map[string]any, 0, len(providers.MLAIFreeModels))
+		for _, id := range providers.MLAIFreeModels {
+			items = append(items, map[string]any{"id": id, "name": id})
+		}
+		handlerutil.WriteJSON(w, http.StatusOK, map[string]any{
+			"provider":     conn.Provider,
+			"connectionId": conn.ID,
+			"models":       withModelCapabilities(conn.Provider, items),
+		})
+		return
+	}
+
 	// Free-pi's catalogue lives at GET /client-version (unauthenticated,
 	// account-independent) rather than the standard /v1/models shape. The models
 	// array's `id` is the value a request must send as `model`.
