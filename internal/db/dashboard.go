@@ -181,8 +181,14 @@ func (r *Repo) CreateCombo(id, name, kind, modelsJSON, strategy, customPrompt st
 		return fmt.Errorf("create combo %s: %w", id, err)
 	}
 	if strategy != "" {
-		// Update strategy if column exists in the schema
-		_, _ = r.db.Exec(`UPDATE combos SET strategy = ? WHERE id = ?`, strategy, id)
+		// The strategy column is legacy: no reader consults it (the resolver
+		// reads comboStrategies from settings). Swallowing a failed UPDATE here
+		// is what let a "fusion" combo run as "fallback" with no signal
+		// anywhere, so the failure is at least recorded. Routing that matters
+		// must be written through SetComboStrategy.
+		if _, uerr := r.db.Exec(`UPDATE combos SET strategy = ? WHERE id = ?`, strategy, id); uerr != nil {
+			log.Debug("db", "combo strategy column not written (legacy schema)", "combo", id, "error", uerr)
+		}
 	}
 	return nil
 }
@@ -202,8 +208,14 @@ func (r *Repo) UpdateCombo(id, name, kind, modelsJSON, strategy, customPrompt st
 		return fmt.Errorf("update combo %s: %w", id, err)
 	}
 	if strategy != "" {
-		// Update strategy if column exists in the schema
-		_, _ = r.db.Exec(`UPDATE combos SET strategy = ? WHERE id = ?`, strategy, id)
+		// The strategy column is legacy: no reader consults it (the resolver
+		// reads comboStrategies from settings). Swallowing a failed UPDATE here
+		// is what let a "fusion" combo run as "fallback" with no signal
+		// anywhere, so the failure is at least recorded. Routing that matters
+		// must be written through SetComboStrategy.
+		if _, uerr := r.db.Exec(`UPDATE combos SET strategy = ? WHERE id = ?`, strategy, id); uerr != nil {
+			log.Debug("db", "combo strategy column not written (legacy schema)", "combo", id, "error", uerr)
+		}
 	}
 	return nil
 }
