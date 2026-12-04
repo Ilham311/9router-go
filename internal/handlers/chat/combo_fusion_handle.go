@@ -112,9 +112,17 @@ func (h *ChatHandler) handleFusion(ctx context.Context, w http.ResponseWriter, b
 		answers = append(answers, fusionAnswer{model: panel[i], text: text})
 	}
 
-	// Degradation
+	// Degradation. A panel is an availability mechanism, so it must not be
+	// all-or-nothing: providers rot (an expired lease, a 401, an empty answer
+	// from one backend) and a combo that dies when its first-choice panelists
+	// fail is strictly less reliable than the single-model combo it replaced.
+	// This is what produced "503 all fusion panel models failed" on a combo
+	// whose provider credentials were fine — one panelist answered with an
+	// empty body, the others were skipped for a transient upstream error, and
+	// the whole request failed even though the combo's own members were
+	// reachable.
 	if len(answers) == 0 {
-		handlerutil.WriteJSONError(cw, http.StatusServiceUnavailable, "all fusion panel models failed")
+		h.handleFusionDegradedPanel(ctx, cw, body, panel, isStream, translateResponse, comboName, stickyLimit)
 		return
 	}
 	if len(answers) == 1 {
@@ -179,4 +187,32 @@ func (h *ChatHandler) handleFusion(ctx context.Context, w http.ResponseWriter, b
 	log.Warn("fusion", "judge produced no usable answer; serving the strongest panel answer", "judge", judgeModel)
 	best := strongestPanelAnswer(answers)
 	h.handleComboFallback(ctx, cw, body, []string{best.model}, "fallback", isStream, translateResponse, comboName, stickyLimit)
+}
+
+// handleFusionDegradedPanel is the fusion panel's last resort: no panelist
+// produced a usable answer, so run the combo's members as an ordinary
+// fallback chain instead of failing the request.
+//
+// The panel is a quality mechanism, not a gate. Every member of the chain was
+// already a legitimate answer source before it was promoted into a panel, so
+// falling back to it preserves the combo's availability guarantee — the
+// operator picked these providers, and one of them may still answer even when
+// the parallel round produced nothing (a panelist that echoed an empty body,
+// a straggler dropped by the grace timer, an upstream that refuses the
+// tools-stripped panel body but accepts the real one).
+//
+// A genuine "nothing can serve this" still surfaces, but it comes from the
+// fallback chain as its own upstream error rather than as a fusion-specific 503
+// that hides which provider failed and why.
+func (h *ChatHandler) handleFusionDegradedPanel(
+	ctx context.Context, cw *committedResponseWriter, body []byte,
+	panel []string, isStream, translateResponse bool, comboName string, stickyLimit int,
+) {
+	log.Warn("fusion", "no panelist produced a usable answer; falling back to the combo members",
+		"combo", comboName, "panel", len(panel))
+	if len(panel) == 0 {
+		handlerutil.WriteJSONError(cw, http.StatusServiceUnavailable, "fusion combo has no models")
+		return
+	}
+	h.handleComboFallback(ctx, cw, body, panel, "fallback", isStream, translateResponse, comboName, stickyLimit)
 }

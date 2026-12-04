@@ -124,6 +124,19 @@ func (h *DashboardHandler) HandleCreateCombo(w http.ResponseWriter, r *http.Requ
 		handlerutil.WriteJSONError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	// The routing strategy is NOT a column: it is read back from settings
+	// (`resolveComboStrategy` consults comboStrategies[name] first), so a
+	// `strategy` sent at creation used to be written to a column nothing reads
+	// and the combo silently ran as "fallback". Persist it where the resolver
+	// actually looks, otherwise a fusion combo created through the API becomes
+	// an ordinary fallback chain that returns the first provider's answer.
+	if req.Strategy != "" && req.Strategy != "fallback" {
+		if err := h.Repo.SetComboStrategy(req.Name, db.ComboStrategy{Strategy: req.Strategy}); err != nil {
+			log.Error("combos", "persist combo strategy failed", "combo", req.Name, "strategy", req.Strategy, "error", err)
+			handlerutil.WriteJSONError(w, http.StatusInternalServerError, "failed to save combo strategy")
+			return
+		}
+	}
 	if rulesJSON != "" {
 		if err := h.Repo.SetComboRules(r.Context(), req.ID, rulesJSON); err != nil {
 			handlerutil.WriteJSONError(w, http.StatusInternalServerError, err.Error())
