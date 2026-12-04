@@ -1086,6 +1086,18 @@ func init() {
 		"pixtral-12b-2409":     {Vision: true, Tools: true, ContextWindow: 128000, MaxOutput: 128000},
 	}
 
+	// ML AI Code serves its free models over plain OpenAI Chat Completions with
+	// tool calling and reasoning content passthrough. The upstream publishes no
+	// per-model token windows, so only the capability flags are declared here;
+	// context and output stay at the conservative defaults rather than guessing
+	// a number the platform never documented.
+	providerCapabilities["mlai"] = map[string]Capabilities{
+		"pixis-opus":  {Reasoning: true, Tools: true, ThinkingFormat: "openai"},
+		"pixis":       {Reasoning: true, Tools: true, ThinkingFormat: "openai"},
+		"pixis-sol":   {Reasoning: true, Tools: true, ThinkingFormat: "openai"},
+		"ml-ai-forge": {Reasoning: true, Tools: true, ThinkingFormat: "openai"},
+	}
+
 	// Cloudflare llama-3.1 fast/awq variants share the 32000 window the
 	// fp8 sibling files (models.dev cloudflare-workers-ai).
 	providerCapabilities["cloudflare-ai"]["@cf/meta/llama-3.1-8b-instruct-fp8-fast"] = Capabilities{ContextWindow: 32000, MaxOutput: 32000}

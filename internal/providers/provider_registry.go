@@ -1475,6 +1475,27 @@ var ProviderRegistry = map[string]ProviderMeta{
 		Notice:        &Notice{APIKeyURL: "https://console.mistral.ai/api-keys"},
 		ModelsFetcher: &Fetcher{URL: "https://api.mistral.ai/v1/models", Type: "openai"},
 	},
+	// ML AI Code (code.ml.ai). Connected by a browser sign-in (loopback PKCE,
+	// see internal/handlers/oauth/mlai.go) that returns a device token; the
+	// executor then trades that token for a per-model run token. The category is
+	// OAuth because that is how an operator connects it, not because a refresh
+	// grant exists — there is none, and the device token is the long-lived
+	// credential. authType stays "apikey" because the chat resolver reads the
+	// credential from data.apiKey for that auth type.
+	"mlai": {
+		ID:           "mlai",
+		Name:         "ML AI Code",
+		Alias:        "mlai",
+		Category:     CategoryOAuth,
+		AuthType:     "apikey",
+		Color:        "#7C3AED",
+		Icon:         "neurology",
+		AuthModes:    []string{"oauth"},
+		AuthHint:     "Sign in with your ML AI account. The device token is kept on the connection; no API key to paste.",
+		ServiceKinds: []string{"llm"},
+		Website:      "https://ml.ai",
+		Notice:       &Notice{Text: "Runs on a per-model run token minted from your device token (~12h, 40M tokens). Free models: pixis, pixis-opus, pixis-sol, ml-ai-forge.", APIKeyURL: "https://code.ml.ai"},
+	},
 	"morph": {
 		ID:           "morph",
 		Name:         "Morph",

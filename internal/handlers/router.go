@@ -628,6 +628,11 @@ func mountOAuthRoutes(r interface {
 	r.Post("/api/oauth/free-pi/session/reset", oauthH.HandleFreePiSessionReset)
 	r.Get("/api/oauth/antigravity/authorize", oauthH.HandleAntigravityAuthorize)
 	r.Post("/api/oauth/antigravity/exchange", oauthH.HandleAntigravityExchange)
+	// mlai (ML AI Code) signs in with a loopback PKCE consent that hands back a
+	// device token; there is no client secret and no refresh grant. The
+	// dashboard opens the consent URL and completes with the code it showed.
+	r.Get("/api/oauth/mlai/authorize", oauthH.HandleMLAIAuthorize)
+	r.Post("/api/oauth/mlai/complete", oauthH.HandleMLAIComplete)
 	// agy-acp: same Google consumer OAuth client, its own connection rows.
 	r.Get("/api/oauth/agy-acp/authorize", oauthH.HandleAGYACPAuthorize)
 	r.Post("/api/oauth/agy-acp/exchange", oauthH.HandleAGYACPExchange)

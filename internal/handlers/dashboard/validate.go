@@ -505,6 +505,8 @@ func validateProviderKey(ctx context.Context, provider string, cfg providers.Pro
 		return validateGeminiWeb(ctx, apiKey)
 	case "qoder", "qoder-cn", "qoder-team":
 		return validateQoder(ctx, provider, apiKey, psd)
+	case "mlai":
+		return validateMLAI(ctx, apiKey, psd)
 	case "runcrate":
 		// Probe the billing/balance endpoint to validate the API key.
 		headers := validateAuthHeaders(cfg, apiKey)
@@ -1066,6 +1068,32 @@ func qoderProbeDoer(ctx context.Context) executor.QoderDoer {
 	return func(innerCtx context.Context, method, rawURL string, headers map[string]string, body []byte) (int, []byte, error) {
 		return validateProbeDo(innerCtx, method, rawURL, headers, body)
 	}
+}
+
+// validateMLAI checks an ML AI Code device token against /api/account. The
+// credential is a device token (mlaid_…), not an API key, so a generic
+// OpenAI-style /models probe cannot validate it: the account endpoint is what
+// tells a live token from an expired one, and it answers with the account email
+// the dashboard shows on the saved connection.
+func validateMLAI(ctx context.Context, apiKey string, psd map[string]any) validateOutcome {
+	token := strings.TrimSpace(apiKey)
+	if token == "" {
+		token = psdStr(psd, "accessToken")
+	}
+	if token == "" {
+		return validateOutcome{supported: true, message: "ML AI Code device token is empty — run `mlai login` and paste the mlaid_... token"}
+	}
+	do := executor.MLAIDoer(func(innerCtx context.Context, method, rawURL string, headers map[string]string, body []byte) (int, []byte, error) {
+		return validateProbeDo(innerCtx, method, rawURL, headers, body)
+	})
+	email, err := executor.CheckMLAIDeviceToken(ctx, do, token)
+	if err != nil {
+		return validateOutcome{supported: true, message: err.Error()}
+	}
+	if email != "" {
+		return validateOutcome{valid: true, supported: true, message: "Signed in as " + email}
+	}
+	return validateOutcome{valid: true, supported: true, message: "Device token accepted"}
 }
 
 // countQoderCatalogModels counts the routable entries of a /algo/api/v2/model/list

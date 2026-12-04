@@ -1916,6 +1916,8 @@
       }
     } else if (providerId === 'freebuff') {
       startFreebuffFlow()
+    } else if (providerId === 'mlai') {
+      openMLAIOAuth()
     } else if (isClineOAuth) {
       openClineOAuth()
     } else if (isPKCEOAuth) {
@@ -2488,6 +2490,54 @@
     return 'http://localhost:20130'
   }
 
+  // ML AI Code: start the loopback PKCE consent, open the page, and let the
+  // same manual-callback modal finish it with the code the page shows. The
+  // callback is submitted through its own endpoint because the exchange is
+  // PKCE, not an authorization code against a token URL.
+  let mlaiState = $state('')
+  async function openMLAIOAuth() {
+    oauthError = null
+    oauthAuthUrl = ''
+    callbackInput = ''
+    copiedAuthUrl = false
+    try {
+      const res = await api.getMLAIAuthorizeUrl()
+      mlaiState = res.state || ''
+      oauthAuthUrl = res.url || res.authUrl || ''
+      showOAuthModal = true
+      if (typeof window !== 'undefined' && oauthAuthUrl) {
+        window.open(oauthAuthUrl, '_blank', 'width=600,height=760')
+      }
+    } catch (err) {
+      alert(`Failed to start ML AI sign-in: ${err instanceof Error ? err.message : String(err)}`)
+    }
+  }
+
+  async function submitMLAICallback() {
+    const code = callbackInput.trim()
+    if (!code) {
+      oauthError = 'Paste the code the sign-in page showed.'
+      return
+    }
+    isConnecting = true
+    oauthError = null
+    try {
+      const res = await api.mlaiComplete(mlaiState, code)
+      if (res?.success === false) {
+        oauthError = 'Sign-in was not accepted. Start again.'
+        return
+      }
+      showOAuthModal = false
+      callbackInput = ''
+      mlaiState = ''
+      onRefresh()
+    } catch (err) {
+      oauthError = err instanceof Error ? err.message : String(err)
+    } finally {
+      isConnecting = false
+    }
+  }
+
   function openGenericOAuth() {
     // No generic authorize endpoint: never redirect to Google/Antigravity.
     // Show the modal with manual-token import instructions instead.
@@ -2528,6 +2578,12 @@
 
   async function submitManualCallback() {
     const raw = callbackInput.trim()
+    if (providerId === 'mlai') {
+      // ML AI Code's exchange is PKCE against the consent code, not a token
+      // URL, so it has its own completion path.
+      await submitMLAICallback()
+      return
+    }
     isConnecting = true
     oauthError = null
     try {
