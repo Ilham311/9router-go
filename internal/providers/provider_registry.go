@@ -484,6 +484,24 @@ var ProviderRegistry = map[string]ProviderMeta{
 		Usage:         true,
 		ModelsFetcher: &Fetcher{URL: "https://api.freepi.ai/client-version", Type: "free-pi"},
 	},
+	"freemilk": {
+		ID:           "freemilk",
+		Name:         "FreeMilk",
+		Alias:        "fm",
+		Category:     CategoryOAuth,
+		Color:        "#f2b705",
+		Icon:         "local_drink",
+		AuthModes:    []string{"oauth"},
+		ServiceKinds: []string{"llm"},
+		Website:      "https://www.freemilk.ai",
+		Notice: &Notice{
+			Text: "Sign in with the same Apple or Google account the FreeMilk app uses. " +
+				"The app's own sign-in runs on a registered client this gateway cannot complete headlessly, " +
+				"so add the account by pasting the access token from a signed-in Mac or iPhone. " +
+				"FreeMilk is ad-funded with a daily allowance that resets at 00:00 UTC.",
+			SignupURL: "https://www.freemilk.ai/download/mac",
+		},
+	},
 	"gemini-cli": {
 		ID:           "gemini-cli",
 		Name:         "Gemini CLI",

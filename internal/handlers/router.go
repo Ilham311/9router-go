@@ -626,6 +626,13 @@ func mountOAuthRoutes(r interface {
 	// deliberate user action, because the same call would also end a human's
 	// running CLI session on that account.
 	r.Post("/api/oauth/free-pi/session/reset", oauthH.HandleFreePiSessionReset)
+	// freemilk: the account API only issues its bearer for an Apple/Google
+	// identity token it can verify, and the app's registered client cannot be
+	// completed headlessly. So there are two honest ways in — exchange a token
+	// the dashboard obtained from a real sign-in, or paste one the person copied
+	// from a signed-in Mac/iPhone.
+	r.Post("/api/oauth/freemilk/exchange", oauthH.HandleFreeMilkExchange)
+	r.Post("/api/oauth/freemilk/token", oauthH.HandleFreeMilkToken)
 	r.Get("/api/oauth/antigravity/authorize", oauthH.HandleAntigravityAuthorize)
 	r.Post("/api/oauth/antigravity/exchange", oauthH.HandleAntigravityExchange)
 	// mlai (ML AI Code) signs in with a loopback PKCE consent that hands back a

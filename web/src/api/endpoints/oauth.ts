@@ -213,6 +213,29 @@ const oauthEndpoints = {
       method: 'POST',
       body: JSON.stringify({ connectionId, adId }),
     }),
+  // FreeMilk: the account API only issues its bearer for an Apple/Google
+  // identity token it can verify, and the app's registered OAuth client cannot
+  // be completed headlessly. Two ways in are offered instead:
+  //   - exchange: a token the browser page obtained from a real sign-in;
+  //   - token: the access token (or gateway API key) a person copied out of a
+  //     signed-in Mac or iPhone.
+  freeMilkExchange: (provider: 'google' | 'apple', identityToken: string, userInfo?: Record<string, unknown>) =>
+    request<{ status: string; connectionId: string; credential: string; models: string[] }>(
+      '/api/oauth/freemilk/exchange',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          provider,
+          identity_token: identityToken,
+          ...(userInfo ? { user_info: userInfo } : {}),
+        }),
+      },
+    ),
+  freeMilkToken: (token: string, kind?: 'account' | 'gateway-key', name?: string) =>
+    request<{ status: string; connectionId: string; credential: string; models: string[] }>(
+      '/api/oauth/freemilk/token',
+      { method: 'POST', body: JSON.stringify({ token, kind, name }) },
+    ),
   freebuffAd: (connectionId: string) =>
     request<{
       ad: {

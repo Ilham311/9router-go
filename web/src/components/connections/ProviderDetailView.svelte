@@ -97,6 +97,7 @@
   import ProviderHeaderOverridesModal from './ProviderHeaderOverridesModal.svelte'
   import ModelCapsEditorModal from './ModelCapsEditorModal.svelte'
   import FreePiConnectModal from './FreePiConnectModal.svelte'
+  import FreeMilkConnectModal from './FreeMilkConnectModal.svelte'
   import FreePiAdBanner from './FreePiAdBanner.svelte'
   import EditCompatibleNodeModal from './EditCompatibleNodeModal.svelte'
   import ExportKeysModal from './ExportKeysModal.svelte'
@@ -1113,6 +1114,7 @@
   })
   let showHeaderOverrides = $state(false)
   let showFreePiConnect = $state(false)
+  let showFreeMilkConnect = $state(false)
   let isFreePi = $derived(providerId === 'free-pi' || storageAlias === 'fp' || storageAlias === 'free-pi')
   let freePiConn = $derived(
     providerConnections.find((c) => c.isActive === 1) ?? providerConnections[0] ?? null
@@ -1928,6 +1930,12 @@
       openCustomOAuth()
     } else if (providerId === 'free-pi') {
       showFreePiConnect = true
+    } else if (providerId === 'freemilk') {
+      // FreeMilk's account API only issues its bearer for a verified Apple or
+      // Google identity token, and the app's client cannot be completed
+      // headlessly, so the connect path is its own modal (paste a token, or
+      // exchange one from a real sign-in).
+      showFreeMilkConnect = true
     } else if (providerId === 'kiro') {
       openKiroOAuth()
     } else if (isDeviceOAuth) {
@@ -6181,6 +6189,11 @@
 <FreePiConnectModal
   isOpen={showFreePiConnect}
   onClose={() => (showFreePiConnect = false)}
+  onConnected={onRefresh}
+/>
+<FreeMilkConnectModal
+  isOpen={showFreeMilkConnect}
+  onClose={() => (showFreeMilkConnect = false)}
   onConnected={onRefresh}
 />
 

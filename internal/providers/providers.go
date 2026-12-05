@@ -1624,6 +1624,30 @@ var KnownProviders = map[string]ProviderConfig{
 		// the account itself is what is different.
 		BindsConversations: true,
 	},
+	// FreeMilk (freemilk.ai, the "Milq" Mac/iOS app) is two hosts, and which
+	// one a request reaches depends on what it is for:
+	//
+	//   - the ACCOUNT API (api.milq.ai) takes the account bearer and serves
+	//     /auth/me, /auth/configs, /auth/models and /chat. Every route there is
+	//     gated by a plain `X-Client-Type: phone_code` header, and behind that
+	//     gate by the bearer itself.
+	//   - the LLM GATEWAY (ai.milq.ai) is what actually answers completions and
+	//     wants an x-api-key of its own, not the account bearer. The executor
+	//     (internal/proxy/executor/freemilk.go) decides which host to dial from
+	//     the credential kind it was given.
+	//
+	// BaseURL names the account API's chat lane, the one the account bearer
+	// can drive. The gateway lanes are recorded in FreeMilk*URL so the
+	// executor can reach them without a second copy of the host.
+	"freemilk": {
+		BaseURL:    FreeMilkAPIOrigin + "/chat",
+		AuthHeader: "Authorization",
+		AuthScheme: "bearer",
+		StaticHeaders: map[string]string{
+			FreeMilkClientTypeHeader: FreeMilkClientType,
+		},
+		ValidateURL: FreeMilkAPIOrigin + "/auth/me",
+	},
 	"atmorouter": {
 		BaseURL:    "https://atmorouter.dev/v1/chat/completions",
 		AuthHeader: "Authorization",

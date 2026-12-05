@@ -802,6 +802,18 @@ var providerCapabilities = map[string]map[string]Capabilities{
 		"qwen3.7-plus":         {Vision: true, Reasoning: true, ThinkingFormat: "qwen", ContextWindow: 1000000, MaxOutput: 131072},
 		"deepseek-v4-pro-0813": {Reasoning: true, ThinkingFormat: "deepseek", ThinkingEffortSupported: true, ContextWindow: 1000000, MaxOutput: 393216},
 	},
+	// FreeMilk serves a ~1M window on every model (the app's FAQ states "up to
+	// about a million tokens"). The per-model output ceilings below are the
+	// app's own HostedModels values where the build states one, and the
+	// DeepSeek/GPT defaults otherwise. A live /auth/models behind the account
+	// bearer is authoritative and overlays these.
+	"freemilk": {
+		"deepseek-v4.1-flash": {Reasoning: true, ThinkingFormat: "deepseek", ThinkingEffortSupported: true, ContextWindow: 1000000, MaxOutput: 131072},
+		"gpt-6-luna":          {Vision: true, Reasoning: true, ThinkingFormat: "openai", ContextWindow: 1000000, MaxOutput: 131072},
+		"gpt-6-sol":           {Vision: true, Reasoning: true, ThinkingFormat: "openai", ContextWindow: 1000000, MaxOutput: 131072},
+		"gpt-6-astra":         {Vision: true, Reasoning: true, ThinkingFormat: "openai", ContextWindow: 1000000, MaxOutput: 131072},
+		"claude-opus-5-5":     {Vision: true, Reasoning: true, ThinkingFormat: "claude-adaptive", ContextWindow: 1000000, MaxOutput: 128000},
+	},
 	"autoclaw": {
 		// Verified against the installed AutoClaw 2.6.1 model catalog
 		// snapshot: every model has contextWindow 1,048,576; maxTokens

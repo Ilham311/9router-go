@@ -507,6 +507,8 @@ func validateProviderKey(ctx context.Context, provider string, cfg providers.Pro
 		return validateQoder(ctx, provider, apiKey, psd)
 	case "mlai":
 		return validateMLAI(ctx, apiKey, psd)
+	case "freemilk":
+		return validateFreeMilk(ctx, apiKey, psd)
 	case "runcrate":
 		// Probe the billing/balance endpoint to validate the API key.
 		headers := validateAuthHeaders(cfg, apiKey)
@@ -1094,6 +1096,86 @@ func validateMLAI(ctx context.Context, apiKey string, psd map[string]any) valida
 		return validateOutcome{valid: true, supported: true, message: "Signed in as " + email}
 	}
 	return validateOutcome{valid: true, supported: true, message: "Device token accepted"}
+}
+
+// validateFreeMilk checks a FreeMilk credential without spending a turn.
+//
+// The provider is two hosts with two credential kinds, and each has exactly one
+// endpoint that proves the credential without asking a model to answer:
+//
+//   - an account bearer is proven by GET {api}/auth/me, which is the route the
+//     app itself calls after sign-in. Every account route needs the client gate
+//     header, so the probe sends it too.
+//   - a gateway key is proven by a GET on the gateway, which answers
+//     authentication_error for a missing or bad key and not_found for a route
+//     it does not serve — so a 404 there still proves the key, and that is the
+//     only safe probe (a POST would spend tokens).
+func validateFreeMilk(ctx context.Context, apiKey string, psd map[string]any) validateOutcome {
+	token := strings.TrimSpace(apiKey)
+	if token == "" {
+		token = psdStr(psd, "accessToken")
+	}
+	if problem := providers.FreeMilkCredentialProblem(token); problem != "" {
+		return validateOutcome{supported: true, message: problem}
+	}
+
+	kind, _ := psd["freemilkCredentialKind"].(string)
+	if kind == "" {
+		// Same classification the executor uses: an account bearer is a JWT.
+		if strings.Count(token, ".") == 2 {
+			kind = "account"
+		} else {
+			kind = "gateway-key"
+		}
+	}
+
+	if kind == "gateway-key" {
+		return validateFreeMilkGatewayKey(ctx, token)
+	}
+
+	headers := map[string]string{
+		"Accept":                            "application/json",
+		providers.FreeMilkClientTypeHeader: providers.FreeMilkClientType,
+		"Authorization":                    "Bearer " + token,
+	}
+	status, body, err := validateProbeDo(ctx, http.MethodGet, providers.FreeMilkAPIOrigin+"/auth/me", headers, nil)
+	if err != nil {
+		return validateOutcome{supported: true, message: err.Error()}
+	}
+	switch status {
+	case http.StatusUnauthorized, http.StatusForbidden:
+		return validateOutcome{supported: true, message: "FreeMilk rejected the token: " + strings.TrimSpace(validateTruncate(string(body), 200))}
+	case http.StatusOK:
+		var me struct {
+			Email string `json:"email"`
+			Org   string `json:"org"`
+		}
+		if err := json.Unmarshal(body, &me); err == nil && me.Email != "" {
+			return validateOutcome{valid: true, supported: true, message: "Signed in as " + me.Email}
+		}
+		return validateOutcome{valid: true, supported: true, message: "Account token accepted"}
+	default:
+		return validateOutcome{supported: true, message: fmt.Sprintf("FreeMilk account API error (%d)", status)}
+	}
+}
+
+// validateFreeMilkGatewayKey probes the LLM gateway with a GET, which answers
+// without spending tokens. 401 means the key is bad; any other status means the
+// gateway accepted the key and simply had no route at that path.
+func validateFreeMilkGatewayKey(ctx context.Context, key string) validateOutcome {
+	headers := map[string]string{"Accept": "application/json", "x-api-key": key}
+	status, body, err := validateProbeDo(ctx, http.MethodGet, providers.FreeMilkGatewayOrigin+"/chat/completions", headers, nil)
+	if err != nil {
+		return validateOutcome{supported: true, message: err.Error()}
+	}
+	switch {
+	case status == http.StatusUnauthorized:
+		return validateOutcome{supported: true, message: "FreeMilk gateway rejected the key: " + strings.TrimSpace(validateTruncate(string(body), 200))}
+	case status == http.StatusMethodNotAllowed, status == http.StatusNotFound, status >= 200 && status < 300:
+		return validateOutcome{valid: true, supported: true, message: "Gateway key accepted"}
+	default:
+		return validateOutcome{supported: true, message: fmt.Sprintf("FreeMilk gateway error (%d)", status)}
+	}
 }
 
 // countQoderCatalogModels counts the routable entries of a /algo/api/v2/model/list

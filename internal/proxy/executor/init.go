@@ -124,6 +124,11 @@ func RegisterAll() {
 	// concurrent_session stays a 409 instead of being written out as a 200
 	// carrying an error body.
 	Register("free-pi", func() Executor { return ForwardFreePi })
+	// FreeMilk is two hosts behind one provider: the account API (bearer +
+	// X-Client-Type gate) and the LLM gateway (its own x-api-key). The shared
+	// passthrough would apply the static header map to one BaseURL and send the
+	// wrong credential to the wrong host, so the lane choice needs an executor.
+	Register("freemilk", func() Executor { return ForwardFreeMilk })
 	Register("kilo-gateway", func() Executor { return ForwardOpenAI })
 	Register("llm7", func() Executor { return ForwardOpenAI })
 	Register("morph", func() Executor { return ForwardOpenAI })

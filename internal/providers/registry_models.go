@@ -147,6 +147,11 @@ var ProviderModels = map[string][]string{
 	"free-pi": {"deepseek/deepseek-v4-flash"},
 	"fp":      {"deepseek/deepseek-v4-flash"},
 	"freepi":  {"deepseek/deepseek-v4-flash"},
+	// FreeMilk seeds the ids the 2.4.0 Mac/iOS build names (HostedModels.swift).
+	// The live list behind the account bearer is authoritative; these exist so
+	// a freshly added connection routes before that call succeeds.
+	"freemilk": {"deepseek-v4.1-flash", "gpt-6-luna", "gpt-6-sol", "gpt-6-astra", "claude-opus-5-5"},
+	"fm":       {"deepseek-v4.1-flash", "gpt-6-luna", "gpt-6-sol", "gpt-6-astra", "claude-opus-5-5"},
 	// ElevenLabs declares one catalogue for both service kinds, so the STT ids
 	// sit beside the TTS ones (open-sse/providers/registry/elevenlabs.js models[]).
 	"elevenlabs": {"eleven_v4", "eleven_v4_turbo", "eleven_flash_v2_5", "eleven_flash_v2", "eleven_multilingual_v2", "eleven_v3", "scribe_v1", "scribe_v2", "scribe_v3"},

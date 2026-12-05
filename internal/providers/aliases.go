@@ -59,6 +59,8 @@ var ProviderAliasMap = map[string]string{
 	"fl":             "featherless",
 	"fp":             "free-pi",
 	"freepi":         "free-pi",
+	"fm":             "freemilk",
+	"milk":           "freemilk",
 	"fw":             "fireworks",
 	"gb":             "grok-cli",
 	"gc":             "gemini-cli",

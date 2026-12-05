@@ -42,6 +42,7 @@ var RegistryAliases = map[string]string{
 	"featherless":       "fl",
 	"fish-audio":        "fish",
 	"free-pi":           "fp",
+	"freemilk":          "fm",
 	"gemini-cli":        "gc",
 	"gemini-web":        "gweb",
 	"github":            "gh",
