@@ -236,6 +236,15 @@ func unionModelPatterns(a, b []string) []string {
 // may write the allowlist as either. Deny terms are checked against every
 // spelling, so `-haiku` cannot be dodged by requesting the provider-qualified
 // id.
+// modelAllowed answers whether the calling key's allowlist admits ANY of the
+// spellings the request could be written as.
+//
+// providerSubtree expands a denied prefix: a deny entry for "treg" also denies
+// "treg/search" and "treg/fetch", since those are lanes of the same provider and
+// an operator who blocked the provider did not mean to leave its lanes open.
+// The allow direction deliberately does NOT expand — allowing "treg" grants the
+// provider's model ids but not a new synthetic id — because expansion there
+// would silently widen an allowlist the operator wrote by hand.
 func modelAllowed(patterns []string, candidates ...string) bool {
 	allows, denies, entries := parseAllowRules(patterns)
 	if entries == 0 {
@@ -243,7 +252,7 @@ func modelAllowed(patterns []string, candidates ...string) bool {
 	}
 	for _, deny := range denies {
 		for _, candidate := range candidates {
-			if providers.MatchDenyEntry(deny, candidate) {
+			if providers.MatchDenyEntry(deny, candidate) || deniedSubtree(deny, candidate) {
 				return false
 			}
 		}
@@ -254,9 +263,52 @@ func modelAllowed(patterns []string, candidates ...string) bool {
 	}
 	for _, pattern := range allows {
 		for _, candidate := range candidates {
-			if providers.MatchAllowPattern(pattern, candidate) {
+			if providers.MatchAllowPattern(pattern, candidate) || allowsProviderLane(pattern, candidate) {
 				return true
 			}
+		}
+	}
+	return false
+}
+
+// deniedSubtree reports whether candidate names a child of the deny entry
+// (deny "treg" covers "treg/search").
+func deniedSubtree(deny, candidate string) bool {
+	deny, candidate = strings.TrimSpace(deny), strings.TrimSpace(candidate)
+	if deny == "" || candidate == "" || strings.Contains(deny, "*") {
+		return false
+	}
+	return len(candidate) > len(deny)+1 &&
+		strings.EqualFold(candidate[:len(deny)], deny) &&
+		candidate[len(deny)] == '/'
+}
+
+// webLaneSeats are the only suffixes /v1/models/web publishes. The allow
+// expansion below is limited to them on purpose: a general "provider admits
+// provider/*" rule would silently widen every bare-provider entry an operator
+// ever wrote, turning an allowlist of one provider id into access to its whole
+// catalogue. A web provider is the special case — its ONLY published id is
+// "<provider>/<seat>", so a bare entry would otherwise admit nothing at all.
+var webLaneSeats = []string{"search", "fetch", "scrape"}
+
+// allowsProviderLane reports whether an allow entry names the provider of a
+// web lane id — pattern "treg" admits "treg/search".
+//
+// This is what made a permitted provider unusable on its web lanes: the only id
+// /v1/models/web publishes for treg is "treg/search", so a key allowed to call
+// "treg" was refused for the one id that exists.
+func allowsProviderLane(pattern, candidate string) bool {
+	pattern, candidate = strings.TrimSpace(pattern), strings.TrimSpace(candidate)
+	if pattern == "" || candidate == "" || strings.Contains(pattern, "*") {
+		return false
+	}
+	if len(candidate) <= len(pattern)+1 || !strings.EqualFold(candidate[:len(pattern)], pattern) || candidate[len(pattern)] != '/' {
+		return false
+	}
+	seat := candidate[len(pattern)+1:]
+	for _, allowed := range webLaneSeats {
+		if strings.EqualFold(seat, allowed) {
+			return true
 		}
 	}
 	return false

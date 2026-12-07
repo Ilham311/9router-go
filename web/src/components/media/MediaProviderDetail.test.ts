@@ -68,3 +68,21 @@ describe('spent-account visibility', () => {
     expect(RUNTIME_SRC).toContain("stringField(wire, 'effectiveStatus')")
   })
 })
+
+describe('web lane model id', () => {
+  it('sends the id /v1/models/web publishes, not the bare provider', () => {
+    // A web provider has no chat catalogue, so the empty-model fallback used to
+    // send "treg" while the listing publishes "treg/search" and "treg/fetch".
+    expect(VIEW_SRC).toContain('function webModelId()')
+    expect(VIEW_SRC).toContain("kind === 'webSearch' ? 'search' : kind === 'webFetch' ? 'fetch' : ''")
+    expect(VIEW_SRC).not.toContain('model: provider.alias || provider.id')
+    // Every snippet and the Run button must use it.
+    const uses = VIEW_SRC.split('webModelId()').length - 1
+    expect(uses).toBeGreaterThanOrEqual(4)
+  })
+
+  it('offers a model even when the provider has no chat catalogue', () => {
+    expect(VIEW_SRC).toContain('if (models.length === 0 && webSeat)')
+    expect(VIEW_SRC).toContain('${provider.alias || provider.id}/${webSeat}')
+  })
+})

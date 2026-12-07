@@ -475,3 +475,50 @@ func TestTregSearch_SpentBalanceParksAccountAccountWide(t *testing.T) {
 		t.Errorf("a spent balance must set the account-wide cooldown, got until=%v locked=%v", until, locked)
 	}
 }
+
+// A client that follows /v1/models/web sends "treg/search" / "treg/fetch".
+// A client that pastes the provider card's own snippet sends the bare "treg".
+// Both must reach the lane; a bare provider that resolved to provider=treg with
+// no model is what the dashboard generates, and it was answered as if the
+// provider had no lane at all.
+func TestTregLaneAcceptsBareAndSeatedModelIDs(t *testing.T) {
+	cases := []struct {
+		name  string
+		model string
+	}{
+		{"published search seat", "treg/search"},
+		{"published fetch seat", "treg/fetch"},
+		{"bare provider", "treg"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			database, cleanup := setupMultimodalTestDB(t)
+			defer cleanup()
+			repo := db.NewRepo(database)
+			var called bool
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				called = true
+				w.Header().Set("Content-Type", "application/json")
+				json.MarshalWrite(w, map[string]any{"query": "q", "results": []any{}})
+			}))
+			defer upstream.Close()
+			connData, _ := json.Marshal(map[string]any{"apiKey": "eyJx", "baseUrl": upstream.URL, "allowPrivateNetworking": true})
+			if _, err := database.Exec(`INSERT INTO providerConnections (id, provider, authType, name, priority, isActive, data, createdAt, updatedAt) VALUES
+				('c-bare', 'treg', 'apikey', 't', 1, 1, ?, '2026-01-01','2026-01-01')`, string(connData)); err != nil {
+				t.Fatal(err)
+			}
+			mh := NewMediaHandler(repo, nil, chat.NewChatHandler(repo, nil))
+
+			body := `{"query":"q"}`
+			req := httptest.NewRequest(http.MethodPost, "/v1/search", strings.NewReader(body))
+			rec := httptest.NewRecorder()
+			err := mh.handleTregSearch(rec, req, []byte(body), &chat.ModelInfo{Provider: "treg", Model: c.model})
+			if err != nil {
+				t.Fatalf("lane refused model %q: %v", c.model, err)
+			}
+			if !called {
+				t.Fatalf("model %q never reached the treg upstream", c.model)
+			}
+		})
+	}
+}

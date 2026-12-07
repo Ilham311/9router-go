@@ -146,6 +146,8 @@ fields or options only it has.
 | `401 not authenticated` on REST | Bearer sent instead of `X-Treg-Token` | Send `X-Treg-Token` |
 | "not signed in, or this token is invalid or expired" | token revoked or from another account | re-mint at https://treg.to → Team → API keys |
 | `402 insufficient_balance` | prepaid balance empty | `treg topup`, or connect the team's own key |
+| `403`, message `This API key is not allowed to use model "treg"`, **code `insufficient_quota`** | the gateway API key's model allowlist does not include the treg model — this is a per-key permission, not the team balance | add `treg` (or `treg/search`) to that key's Model access, or use a key without a restricted allowlist. The `insufficient_quota` code is the upstream 403 envelope and does not mean a spent balance |
+| `403` naming the id the dashboard sent | the dashboard published `treg` while `/v1/models/web` lists `treg/search` / `treg/fetch` | use the published lane id; the provider card now generates it. Allowlists written as a bare `treg` cover both lanes |
 | `treg` cannot resolve DNS but `curl` can | broken resolver on the host | use the MCP tools or `curl` against `https://treg.to` |
 | 200 status but the body holds an error | provider answered inside a 2xx | read the body; the miss may still be billed |
 

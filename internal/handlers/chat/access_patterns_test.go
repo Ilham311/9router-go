@@ -54,6 +54,21 @@ func TestModelAllowedPatterns(t *testing.T) {
 		{"deny beats an explicit allow", []string{"anthropic/*", "-opus"}, []string{"anthropic/opus-4"}, false},
 		{"allow still works beside a deny", []string{"anthropic/*", "-haiku"}, []string{"anthropic/claude-sonnet-4"}, true},
 		{"deny matches either candidate spelling", []string{"!claude"}, []string{"claude-sonnet-4", "anthropic/claude-sonnet-4"}, false},
+		// A web lane's only published id is "<provider>/<lane>" — treg publishes
+		// "treg/search" and "treg/fetch" and nothing else. A key allowed the
+		// provider must reach those ids, or the picked entry is unusable.
+		{"bare provider allow admits its lane id", []string{"treg"}, []string{"treg/search"}, true},
+		{"bare provider allow admits the other lane", []string{"treg"}, []string{"treg/fetch"}, true},
+		{"bare provider allow does not admit another provider", []string{"treg"}, []string{"tavily/search"}, false},
+		{"bare provider allow does not admit a nested id", []string{"treg"}, []string{"treg/sub/deep"}, false},
+		// The expansion is limited to web lane seats: a chat provider entry must
+		// not widen into its whole catalogue.
+		{"bare chat provider allow does not widen to its models", []string{"openai"}, []string{"openai/gpt-4o"}, false},
+		{"bare chat provider allow does not admit another lane", []string{"openai"}, []string{"openai/search"}, true},
+		{"wildcard allow is unchanged by the lane rule", []string{"treg*"}, []string{"treg/search"}, true},
+		{"deny of a provider covers its lanes", []string{"*", "!treg"}, []string{"treg/search"}, false},
+		{"deny of a provider covers its fetch lane", []string{"*", "!treg"}, []string{"treg/fetch"}, false},
+		{"deny of one provider leaves another lane open", []string{"*", "!treg"}, []string{"tavily/search"}, true},
 	}
 
 	for _, tc := range cases {

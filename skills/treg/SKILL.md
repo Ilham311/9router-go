@@ -163,6 +163,15 @@ the treg provider as `treg/search` and `treg/fetch` (those are the ids
 accounts on a retryable failure. Do not add a second hard-coded path in Go for a
 new treg endpoint — extend the provider entry and the lane instead.
 
+**Two different "not allowed" errors, do not confuse them.**
+- `403` + `{"code":"insufficient_quota","message":"This API key is not allowed
+  to use model \"treg/search\""}` — the GATEWAY API key's allowlist. Fix the key's
+  Model access; the team balance is irrelevant. The `insufficient_quota` code is
+  the upstream 403 envelope, not a spent balance.
+- `402` + `{"detail":{"error":"insufficient_balance"}}` from treg — the treg TEAM
+  balance. Top up at https://treg.to → Team → Billing, or connect the team's own
+  provider key.
+
 ## 5. The team's own tools and skills
 
 When a teammate registered a provider key, its calls are never metered — the

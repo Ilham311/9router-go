@@ -367,10 +367,31 @@
   // kind + custom models for this provider+kind (providerAlias match, builtin dedupe).
   let customKindModels = $state<Array<{ id: string; name?: string }>>([])
   let rawModels = $derived(getModelsByProviderId(provider.id))
+  // The id /v1/models/web publishes for this provider's lane. A web provider
+  // has no chat catalogue (PROVIDER_MODELS carries none for it), so
+  // mediaModels is empty and every consumer that fell back to the bare
+  // provider id sent "treg" — an id the server publishes as "treg/search" and
+  // "treg/fetch". Status checks and snippets have to agree with the listing.
+  const webSeat = $derived(
+    kind === 'webSearch' ? 'search' : kind === 'webFetch' ? 'fetch' : ''
+  )
+  function webModelId(): string {
+    const alias = provider.alias || provider.id
+    return webSeat ? `${alias}/${webSeat}` : alias
+  }
+
   let mediaModels = $derived.by(() => {
     const builtin = rawModels.filter((m) => getModelKind(m) === kind)
     const seen = new Set(builtin.map((m) => m.id))
-    return [...builtin, ...customKindModels.filter((m) => m.id && !seen.has(m.id))]
+    const models = [...builtin, ...customKindModels.filter((m) => m.id && !seen.has(m.id))]
+    // A web provider publishes no chat catalogue, so its lane id comes from
+    // the provider itself: "treg/search" or "treg/fetch", exactly what
+    // /v1/models/web lists. Without this the model picker is empty and every
+    // fallback in this view degrades to the bare provider id.
+    if (models.length === 0 && webSeat) {
+      models.push({ id: `${provider.alias || provider.id}/${webSeat}` } as any)
+    }
+    return models
   })
   let selectedModelId = $state('')
   let selectedModelObj = $derived(mediaModels.find((m: any) => m.id === selectedModelId) ?? null)
@@ -605,7 +626,7 @@
       if (country.trim()) extra.country = country.trim()
       if (language.trim()) extra.language = language.trim()
       const reqObj = {
-        model: provider.alias || provider.id,
+        model: webModelId(),
         query: exampleInput,
         ...extra,
       }
@@ -613,7 +634,7 @@
     }
     if (kind === 'webFetch') {
       const reqObj: Record<string, any> = {
-        model: provider.alias || provider.id,
+        model: webModelId(),
         url: exampleInput,
         format: fetchFormat,
       }
@@ -722,7 +743,7 @@
           method: 'POST',
           headers,
           body: JSON.stringify({
-            model: provider.alias || provider.id,
+            model: webModelId(),
             query: exampleInput,
             ...extra,
           }),
@@ -730,7 +751,7 @@
       } else if (kind === 'webFetch') {
         headers['Content-Type'] = 'application/json'
         const reqObj: Record<string, any> = {
-          model: provider.alias || provider.id,
+          model: webModelId(),
           url: exampleInput,
           format: fetchFormat,
         }
