@@ -1849,6 +1849,26 @@ var ProviderRegistry = map[string]ProviderMeta{
 		Website:      "https://www.tinyfish.ai/",
 		Notice:       &Notice{APIKeyURL: "https://agent.tinyfish.ai/api-keys"},
 	},
+	// treg.to is a catalog rather than a single vendor: one team token reaches
+	// thousands of provider endpoints behind treg's proxy at treg.to/call/.
+	// Only the free public web lanes are wired here (tinyfish.web.search /
+	// tinyfish.web.fetch), because this repository's web-access rule keeps page
+	// reads on TinyFish and the paid SEO/social endpoints have no place in a
+	// gateway's /v1/search contract. Multi-account: one connection per team
+	// token, rotated by the media lane like any other search provider.
+	"treg": {
+		ID:           "treg",
+		Name:         "treg",
+		Alias:        "treg",
+		Category:     CategoryAPIKey,
+		AuthType:     "apikey",
+		Color:        "#0EA5E9",
+		Icon:         "inventory_2",
+		Priority:     999,
+		ServiceKinds: []string{"webSearch", "webFetch"},
+		Website:      "https://treg.to",
+		Notice:       &Notice{Text: "One team token reaches the treg catalog; the web lanes here call only its free TinyFish routes. Add one connection per team token.", APIKeyURL: "https://treg.to"},
+	},
 	"keenable": {
 		ID:           "keenable",
 		Name:         "Keenable",

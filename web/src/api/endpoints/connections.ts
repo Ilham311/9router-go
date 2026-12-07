@@ -124,6 +124,21 @@ const connectionsEndpoints = {
     request<{ valid: boolean; error?: string }>(`/api/providers/${encodeURIComponent(id)}/test`, {
       method: 'POST',
     }),
+  // treg device-code sign-in. `start` mints a pairing code and the URL to type
+  // it on; `poll` is called on a timer and, once the person approves on
+  // treg.to, the GATEWAY stores the team token as a treg connection. The token
+  // is never in either answer, so this page cannot leak it.
+  startTregLogin: (name?: string) =>
+    request<{ login_id: string; code: string; login_url: string; expires_in_s: number; poll_after_s: number }>(
+      '/api/providers/treg/login/start',
+      { method: 'POST', body: JSON.stringify({ name: name ?? '' }) }
+    ),
+  pollTregLogin: (loginId: string) =>
+    request<
+      | { status: 'pending' }
+      | { status: 'complete'; email?: string; team?: string; connection_id?: string }
+      | { status: 'error'; message: string }
+    >(`/api/providers/treg/login/poll?login_id=${encodeURIComponent(loginId)}`),
 }
 
 export default connectionsEndpoints

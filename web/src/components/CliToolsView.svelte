@@ -535,6 +535,26 @@
         `Verify connection with: codewhale check`,
       ],
     },
+    {
+      id: 'treg',
+      name: 'treg',
+      category: 'cli',
+      icon: 'inventory_2',
+      color: '#0EA5E9',
+      description:
+        'treg is a provider this gateway serves (Media Providers → Web) and a CLI for the wider catalog. One connection per team token.',
+      configType: 'guide',
+      instructions: [
+        `As a gateway provider: open Media Providers → Web → treg → Add Connection and paste your treg team token (https://treg.to → Team → API keys). One connection per team token; add more to rotate teams.`,
+        `It serves /v1/search and /v1/web/fetch as treg/search and treg/fetch — no per-call cost, the lanes call treg's free TinyFish routes.`,
+        `As a CLI (optional, for the wider catalog on this machine): curl -fsSL https://treg.to/install.sh | sh && treg login`,
+        `Find data by the job, read the price, then call: treg catalog search "keyword volume"`,
+        noApiKey
+          ? `This card does not need the gateway API key — treg uses its own team token.`
+          : `Keep the two separate: the gateway API key above is not a treg token and must not be pasted into treg.`,
+        `Docs: docs/TREG.md · skill: skills/treg/SKILL.md`,
+      ],
+    },
   ])
   let filteredTools = $derived(
     toolsCatalog.filter((tool) => {

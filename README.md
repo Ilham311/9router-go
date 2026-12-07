@@ -502,6 +502,7 @@ Repository references:
 - [`ROADMAP.md`](ROADMAP.md) — proposals only, not current behavior
 - [`CHANGELOG.md`](CHANGELOG.md) — release history (Go **v1.9.17**, upstream baseline `decolua/9router`). Work merged since the last tag lives in [`.changes/`](.changes/) and is folded in at the next release; the dashboard's changelog modal shows both. Check what you are running with `9router-go version`.
 - [`docs/TELEGRAM_RELEASE_NOTIFICATIONS.md`](docs/TELEGRAM_RELEASE_NOTIFICATIONS.md) — one-time setup for the release notice posted to Telegram
+- [`docs/TREG.md`](docs/TREG.md) — the `treg` external tool catalog: setup, auth, and the repo rules for third-party data ([skill](skills/treg/SKILL.md))
 
 ## Credits
 

@@ -817,3 +817,43 @@ make release VER=1.9.16-exp.3          # same thing via make
 rtk git status
 rtk git diff
 ```
+
+---
+## 9. External Data Tools: `treg` (STRICTLY MANDATORY)
+`treg` (https://treg.to) is the repository's external-data catalog: one token,
+4,300+ endpoints across 140+ providers (SEO/SERP, keyword volume, backlinks, AI
+visibility, social, people/company enrichment, ad libraries, web data, and
+image / video / voice / music generation). The provider credential is injected
+server-side, so neither the code nor an agent ever holds a provider key.
+- **Read first:** [`skills/treg/SKILL.md`](skills/treg/SKILL.md) (the agent
+  recipe) and [`docs/TREG.md`](docs/TREG.md) (setup, auth, troubleshooting).
+- **treg is also a gateway provider.** It renders on Media Providers → Web and
+  serves `/v1/search` and `/v1/web/fetch` as `treg/search` and `treg/fetch`,
+  from one connection per team token (multi-account, rotated by the media lane).
+  Extending it means the registry entry (`provider_registry.go`) and the
+  transport (`providers.go`) move together, and the lane
+  (`internal/handlers/media/treg_search.go`) is the only place the call shape
+  lives. A new treg endpoint is a registry/lane change, never a hard-coded path
+  in generic routing.
+- **Check the catalog before adding a dependency.** Before writing a scraper, a
+  provider SDK, or telling the user nobody sells the data, run
+  `treg catalog search "<the job>"` and `treg catalog get <id>`. A routed
+  `treg.<job>` id (e.g. `treg.google.keywords.volume`,
+  `treg.people.email.find`) picks the provider and falls through on a miss.
+- **Web search and page reads stay on TinyFish.** In this environment they go
+  through `tinyfish.web.search` / `tinyfish.web.fetch` only. Never call
+  `treg.web.search` or `treg.web.extract`, never set `X-Treg-Route-*` headers,
+  and never fall back to another provider when TinyFish fails — report it and
+  stop. This project rule overrides the treg skill's own fallback advice.
+- **Price before the call.** Most lookups are fractions of a cent; generations
+  cost cents to dollars. Announce any call expected to exceed $0.01 beforehand
+  and report the settled cost (`X-Treg-Cost-Micro`, not a body field) in the
+  same turn.
+- **Failed calls are free; read 2xx bodies.** A provider can answer HTTP 200
+  with its own error object inside the body (Serpstat `32017 Data not found`)
+  and still bill a credit. Check the body, not just the status.
+- **Never commit a credential.** No token, no `~/.treg/config.json`, no captured
+  `X-Treg-Token` header, no provider key — not in code, tests, fixtures, docs or
+  `.changes/`. CI uses an agent-scoped token (`treg org agent-new`) from secrets.
+- **Tests stay hermetic** (§5.C.3): unit and integration tests never reach treg.
+  A code path that proxies to treg is faked with `httptest`.

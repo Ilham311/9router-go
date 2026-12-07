@@ -104,6 +104,27 @@ func (h *MediaHandler) forwardMediaRequest(w http.ResponseWriter, r *http.Reques
 					continue
 				}
 			}
+			// treg is a catalog proxy with a per-team credential, so it owns its
+			// own account rotation and response shape (treg_search.go).
+			if endpoint == "/v1/search" && subInfo.Provider == "treg" {
+				if err := h.handleTregSearch(w, r, body, subInfo); err == nil {
+					return
+				} else {
+					lastErr, lastStatus = searchErrorParts(err)
+					continue
+				}
+			}
+			// /v1/scrape is the legacy spelling of /v1/web/fetch (HandleScrape
+			// forwards it under that name); without it a scrape for the treg
+			// provider escaped the lane and dialled https://treg.to/v1/scrape.
+			if (endpoint == "/v1/web/fetch" || endpoint == "/v1/scrape" || endpoint == "/scrape") && subInfo.Provider == "treg" {
+				if err := h.handleTregFetch(w, r, body, subInfo); err == nil {
+					return
+				} else {
+					lastErr, lastStatus = searchErrorParts(err)
+					continue
+				}
+			}
 			if (endpoint == "/v1/images/generations" || endpoint == "/images/generations" ||
 				endpoint == "/v1/images/edits" || endpoint == "/images/edits") && (subInfo.Provider == "antigravity" || subInfo.Provider == "ag") {
 				if err := h.handleAntigravityImage(w, r, body, subInfo); err == nil {
@@ -330,6 +351,20 @@ func (h *MediaHandler) forwardMediaRequest(w http.ResponseWriter, r *http.Reques
 
 	if endpoint == "/v1/search" && (modelInfo.Provider == "xquik" || modelInfo.Provider == "xquik-search") {
 		if err := h.handleXquikSearch(w, r, body, modelInfo); err != nil {
+			writeSearchError(w, err)
+		}
+		return
+	}
+	// treg owns its account rotation and response normalisation.
+	if endpoint == "/v1/search" && modelInfo.Provider == "treg" {
+		if err := h.handleTregSearch(w, r, body, modelInfo); err != nil {
+			writeSearchError(w, err)
+		}
+		return
+	}
+	// /v1/scrape is the legacy spelling of /v1/web/fetch; the lane serves both.
+	if (endpoint == "/v1/web/fetch" || endpoint == "/v1/scrape" || endpoint == "/scrape") && modelInfo.Provider == "treg" {
+		if err := h.handleTregFetch(w, r, body, modelInfo); err != nil {
 			writeSearchError(w, err)
 		}
 		return

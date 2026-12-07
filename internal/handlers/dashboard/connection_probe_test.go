@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"9router/proxy/internal/db"
+	"9router/proxy/internal/models"
 	"9router/proxy/internal/proxy/oauth"
 )
 
@@ -682,5 +683,42 @@ func TestProbeHTTPClient_Socks5Proxy(t *testing.T) {
 	}
 	if resolved == nil || resolved.String() != "socks5h://192.168.22.206:1080" {
 		t.Errorf("resolved = %v, want socks5h://192.168.22.206:1080", resolved)
+	}
+}
+
+// TestTregConnectionWithBaseURLUsesTregProbe pins the routing fix: a treg
+// connection that carries its own baseUrl must go to validateTregKey (X-Treg-Token
+// against /auth/me), not the compatible-node probe (/v1/models with Bearer).
+func TestTregConnectionWithBaseURLUsesTregProbe(t *testing.T) {
+	repo, cleanup := setupProbeTestDB(t)
+	defer cleanup()
+
+	var gotPath, gotTregToken, gotAuth string
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		gotTregToken = r.Header.Get("X-Treg-Token")
+		gotAuth = r.Header.Get("Authorization")
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"email":"a@b.co"}`))
+	}))
+	defer upstream.Close()
+
+	h := &DashboardHandler{Repo: repo}
+	conn := &models.ProviderConnection{ID: "conn-treg-1", Provider: "treg", AuthType: "apikey"}
+	data := connectionProbeData{APIKey: "eyJtoken", ProviderSpecificData: map[string]any{"baseUrl": upstream.URL}}
+	raw := map[string]any{"apiKey": "eyJtoken"}
+
+	out := h.probeAPIKeyConnection(context.Background(), conn, data, raw, upstream.Client())
+	if !out.valid {
+		t.Fatalf("expected the treg token to validate, got %+v", out)
+	}
+	if gotPath != "/auth/me" {
+		t.Fatalf("probe dialled %q; a treg connection must be probed at /auth/me", gotPath)
+	}
+	if gotTregToken != "eyJtoken" {
+		t.Fatalf("X-Treg-Token = %q, want the stored token", gotTregToken)
+	}
+	if gotAuth != "" {
+		t.Fatalf("Authorization = %q; the treg token must not be sent as Bearer", gotAuth)
 	}
 }

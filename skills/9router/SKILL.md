@@ -53,6 +53,12 @@ When the user needs a specific capability, fetch that skill's `SKILL.md` from it
 | Embeddings | https://raw.githubusercontent.com/luqman-v1/9router-go/refs/heads/main/skills/9router-embeddings/SKILL.md |
 | Web search | https://raw.githubusercontent.com/luqman-v1/9router-go/refs/heads/main/skills/9router-web-search/SKILL.md |
 | Web fetch (URL → markdown) | https://raw.githubusercontent.com/luqman-v1/9router-go/refs/heads/main/skills/9router-web-fetch/SKILL.md |
+| External data tools (treg) | https://raw.githubusercontent.com/luqman-v1/9router-go/refs/heads/main/skills/treg/SKILL.md |
+
+`treg` is the catalog for third-party data this gateway does not serve itself —
+SEO/SERP, keyword volume, backlinks, enrichment, ads, and image / video / voice
+generation (https://treg.to). Web search and page reads stay on the gateway's own
+`/v1/search` and `/v1/web/fetch` lanes.
 
 ## Errors
 

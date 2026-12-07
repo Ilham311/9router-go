@@ -1320,6 +1320,20 @@ var KnownProviders = map[string]ProviderConfig{
 		FetchURL:     "https://api.tavily.com/extract",
 		FetchMethod:  "POST",
 	},
+	"treg": {
+		// treg is the catalog proxy, not a vendor host: the search and fetch
+		// lanes live under /call/<endpoint-id> on treg.to and answer with the
+		// provider's own body. The team token travels as X-Treg-Token (raw
+		// scheme) — treg rejects a Bearer header on REST and relays it upstream.
+		// Only the free TinyFish routes are wired, per the repo web rule.
+		BaseURL:      "https://treg.to",
+		AuthHeader:   "X-Treg-Token",
+		AuthScheme:   "raw",
+		SearchURL:    "https://treg.to/call/tinyfish.web.search",
+		SearchMethod: "GET",
+		FetchURL:     "https://treg.to/call/tinyfish.web.fetch",
+		FetchMethod:  "POST",
+	},
 	"xquik": {
 		BaseURL:      "https://xquik.com/api/v1/x/tweets/search",
 		AuthHeader:   "x-api-key",

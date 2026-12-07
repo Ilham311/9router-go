@@ -59,6 +59,77 @@
   let kindTitle = $derived(KIND_LABELS[kind] || MEDIA_KIND_INFO[kind]?.title || kind)
   let parentPath = $derived(KIND_PATHS[kind] || `/dashboard/media-providers/${kind}`)
 
+  // treg device-code sign-in. Only treg offers it: the gateway starts the
+  // handshake, shows the pairing code and the treg.to URL, then polls until the
+  // person approves there. The resulting team token is stored server-side as a
+  // connection — this component only ever holds the code, never a credential.
+  let tregFlow = $state<{
+    login_id: string
+    code: string
+    login_url: string
+    state: 'waiting' | 'complete' | 'error'
+    message: string
+  } | null>(null)
+  let tregPoll = $state<ReturnType<typeof setInterval> | null>(null)
+  let tregName = $state('')
+  let isTreg = $derived(provider.id === 'treg')
+
+  function stopTregPolling() {
+    if (tregPoll !== null) {
+      clearInterval(tregPoll)
+      tregPoll = null
+    }
+  }
+
+  async function startTregLogin() {
+    tregFlow = null
+    try {
+      const res = await api.startTregLogin(tregName.trim() || undefined)
+      tregFlow = {
+        login_id: res.login_id,
+        code: res.code,
+        login_url: res.login_url,
+        state: 'waiting',
+        message: '',
+      }
+      stopTregPolling()
+      tregPoll = setInterval(() => void pollTreg(), Math.max(res.poll_after_s || 2, 1) * 1000)
+    } catch (err) {
+      tregFlow = {
+        login_id: '',
+        code: '',
+        login_url: '',
+        state: 'error',
+        message: err instanceof Error ? err.message : String(err),
+      }
+    }
+  }
+
+  async function pollTreg() {
+    const flow = tregFlow
+    if (!flow || flow.state !== 'waiting') return
+    try {
+      const res = await api.pollTregLogin(flow.login_id)
+      if (res.status === 'complete') {
+        stopTregPolling()
+        tregFlow = {
+          ...flow,
+          state: 'complete',
+          message: `Added ${res.email || 'treg account'}${res.team ? ` (${res.team})` : ''}.`,
+        }
+        onRefresh()
+      } else if (res.status === 'error') {
+        stopTregPolling()
+        tregFlow = { ...flow, state: 'error', message: res.message }
+      }
+    } catch (err) {
+      // A transient poll failure is not a failed login: the code stays valid
+      // until the flow expires, so the interval keeps going.
+      tregFlow = { ...flow, message: err instanceof Error ? err.message : String(err) }
+    }
+  }
+
+
   // Strategy & Round Robin
   let isRoundRobin = $state(false)
   let stickyLimit = $state('1')
@@ -110,6 +181,14 @@
   // Connections state
   let providerConns = $derived(connections.filter((c) => c.provider === provider.id))
   let showAddConnModal = $state(false)
+  $effect(() => {
+    if (!showAddConnModal) {
+      stopTregPolling()
+      tregFlow = null
+      tregName = ''
+    }
+    return () => stopTregPolling()
+  })
   // Escape on the shared stack, so a dialog opened over this one closes first.
   $effect(() => {
     if (!showAddConnModal) return
@@ -1234,6 +1313,62 @@
       {#if newConnError}
         <div class="p-2.5 rounded-lg bg-red-500/10 border border-red-500/30 text-red-500 text-xs">
           {newConnError}
+        </div>
+      {/if}
+      {#if isTreg}
+        <div class="rounded-xl border border-brand-500/30 bg-brand-500/5 p-3 flex flex-col gap-2">
+          <div class="text-xs font-semibold text-text-main">Sign in with treg (no token to paste)</div>
+          <p class="text-[11px] text-text-muted leading-relaxed">
+            The gateway starts the sign-in and stores the resulting team token as a connection. The token is never
+            sent to this page. You only type the code on treg.to.
+          </p>
+          <input
+            type="text"
+            bind:value={tregName}
+            placeholder="Connection name (optional)"
+            class="w-full px-3 py-2 text-sm border border-border rounded-lg bg-background text-text-main focus:outline-none focus:border-brand-500"
+          />
+          {#if !tregFlow || tregFlow.state === 'error'}
+            {#if tregFlow?.message}
+              <p class="text-[11px] text-red-500">{tregFlow.message}</p>
+            {/if}
+            <button
+              type="button"
+              onclick={startTregLogin}
+              class="w-full px-3 py-2 rounded-lg bg-brand-500 hover:bg-brand-600 text-white text-xs font-semibold cursor-pointer"
+            >
+              Start treg sign-in
+            </button>
+          {:else if tregFlow.state === 'waiting'}
+            <div class="flex items-center justify-between gap-2 p-2 rounded-lg bg-surface border border-border-subtle">
+              <div class="flex flex-col">
+                <span class="text-[10px] uppercase tracking-wider text-text-muted">Code</span>
+                <span class="font-mono text-lg font-bold text-text-main tracking-widest">{tregFlow.code}</span>
+              </div>
+              <a
+                href={tregFlow.login_url}
+                target="_blank"
+                rel="noreferrer"
+                class="px-3 py-1.5 rounded-lg border border-border-subtle bg-surface-2 hover:bg-surface-3 text-text-main text-[11px] font-semibold"
+              >
+                Open treg.to
+              </a>
+            </div>
+            <p class="text-[11px] text-text-muted flex items-center gap-1.5">
+              <span class="size-1.5 rounded-full bg-brand-500 animate-pulse"></span>
+              Type the code on treg.to and approve. Waiting for the token…
+            </p>
+            {#if tregFlow.message}
+              <p class="text-[11px] text-text-muted">{tregFlow.message}</p>
+            {/if}
+          {:else if tregFlow.state === 'complete'}
+            <p class="text-[11px] text-success font-medium">{tregFlow.message}</p>
+          {/if}
+        </div>
+        <div class="flex items-center gap-2 text-[10px] text-text-muted">
+          <span class="h-px flex-1 bg-border"></span>
+          or paste a team token
+          <span class="h-px flex-1 bg-border"></span>
         </div>
       {/if}
       <div class="flex flex-col gap-1.5">

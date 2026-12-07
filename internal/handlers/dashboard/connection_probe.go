@@ -489,7 +489,15 @@ func (h *DashboardHandler) probeAPIKeyConnection(ctx context.Context, conn *mode
 	if conn.AuthType == "compatible" || strings.HasPrefix(conn.Provider, "openai-compatible-") || strings.HasPrefix(conn.Provider, "anthropic-compatible-") {
 		return h.probeCompatibleConnection(ctx, conn, data, raw, client)
 	}
-	if psdStr(data.ProviderSpecificData, "baseUrl") != "" || psdStr(raw, "baseUrl") != "" || psdStr(raw, "baseURL") != "" {
+	// A connection carrying its own baseUrl is normally a compatible-node
+	// override. treg is the exception: it is a registry provider that accepts a
+	// per-connection host (self-hosted instance, test server) and authenticates
+	// with X-Treg-Token, so the compatible path probed `/v1/models` with a
+	// Bearer header and reported a working token as broken. Narrow on purpose —
+	// a registry provider that legitimately shares the compatible probe keeps
+	// it (Ollama Local and a custom SearXNG host rely on that path).
+	if providers.ResolveAlias(conn.Provider) != "treg" &&
+		(psdStr(data.ProviderSpecificData, "baseUrl") != "" || psdStr(raw, "baseUrl") != "" || psdStr(raw, "baseURL") != "") {
 		return h.probeCompatibleConnection(ctx, conn, data, raw, client)
 	}
 	if h.Repo != nil {

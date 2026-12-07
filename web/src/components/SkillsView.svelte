@@ -85,6 +85,14 @@
       endpoint: '/v1/web/fetch',
       icon: 'language',
     },
+    {
+      id: 'treg',
+      name: 'treg (provider + catalog)',
+      description:
+        'treg on Web Search and Web Fetch (one connection per team token, multi-account), plus the wider treg.to catalog for SEO/SERP, keywords, backlinks, enrichment and generation.',
+      endpoint: '/v1/search',
+      icon: 'inventory_2',
+    },
   ]
 
   let copiedMap = $state<Record<string, boolean>>({})

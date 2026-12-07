@@ -298,6 +298,11 @@ func SetupDashboardRoutes(r chi.Router, repo *db.Repo, chatH *chat.ChatHandler) 
 	r.Post("/api/connections/{id}/reorder", dashH.HandleReorderConnection)
 	r.Post("/api/providers/{id}/reorder", dashH.HandleReorderConnection)
 	r.Post("/api/providers/{id}/test", dashH.HandleTestConnection)
+	// treg device-code sign-in. Registered HERE as well as in
+	// dashboard.RegisterRoutes (a tests-only table): a route added there alone
+	// 404s on a real boot, the same trap the routes below call out.
+	r.Post("/api/providers/treg/login/start", dashH.HandleTregLoginStart)
+	r.Get("/api/providers/treg/login/poll", dashH.HandleTregLoginPoll)
 	r.Get("/api/providers/suggested-models", HandleSuggestedModels)
 	// Usage & Quota Endpoints (dashboard quota tracker, usage stats, and topology stream)
 	r.Get("/api/usage/stream", HandleUsageStream(repo))

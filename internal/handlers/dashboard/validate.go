@@ -606,6 +606,8 @@ func validateProviderKey(ctx context.Context, provider string, cfg providers.Pro
 			return validateOutcome{supported: true, message: fmt.Sprintf("Unable to verify API key (Synthetic returned %d)", status)}
 		}
 		return validateOutcome{valid: true, supported: true}
+	case "treg":
+		return validateTregKey(ctx, apiKey, cfg, psd)
 	}
 
 	if isAnthropicProbe(cfg) {
@@ -677,6 +679,47 @@ func validateGeneric(ctx context.Context, provider string, cfg providers.Provide
 		valid:     status != http.StatusUnauthorized && status != http.StatusForbidden,
 		supported: true,
 	}
+}
+
+// validateTregKey proves a pasted treg team token without spending a metered
+// call: /auth/me is a free account read answered 200/401, so it separates a
+// live token from a revoked one. The token travels as X-Treg-Token, the only
+// header treg's REST surface authenticates (Bearer is MCP-only and is relayed
+// upstream on /call/). A token pasted with a "Bearer " prefix is normalised the
+// same way the media lane normalises it.
+func validateTregKey(ctx context.Context, apiKey string, cfg providers.ProviderConfig, psd map[string]any) validateOutcome {
+	token := strings.TrimSpace(apiKey)
+	if len(token) > 7 && strings.EqualFold(token[:7], "bearer ") {
+		token = strings.TrimSpace(token[7:])
+	}
+	if token == "" {
+		return validateOutcome{supported: true, message: "Invalid API key"}
+	}
+	// A per-connection host override is honoured the same way the media lane
+	// honours it, so a probe and the request that follows agree on the host.
+	base := "https://treg.to"
+	if cfg.BaseURL != "" {
+		base = cfg.BaseURL
+	}
+	if override, ok := psd["baseUrl"].(string); ok && strings.TrimSpace(override) != "" {
+		base = strings.TrimSpace(override)
+	}
+	base = strings.TrimRight(base, "/")
+	if !strings.HasPrefix(base, "http") {
+		base = "https://" + base
+	}
+	status, _, err := validateProbeDo(ctx, http.MethodGet, base+"/auth/me",
+		map[string]string{"X-Treg-Token": token, "Accept": "application/json"}, nil)
+	if err != nil {
+		return validateOutcome{supported: true, message: err.Error()}
+	}
+	if status == http.StatusUnauthorized || status == http.StatusForbidden {
+		return validateOutcome{supported: true, message: "Invalid or expired treg token"}
+	}
+	if status < 200 || status >= 300 {
+		return validateOutcome{supported: true, message: fmt.Sprintf("Unable to verify treg token (treg returned %d)", status)}
+	}
+	return validateOutcome{valid: true, supported: true}
 }
 
 func validateNous(ctx context.Context, apiKey string) validateOutcome {

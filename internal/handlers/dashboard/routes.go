@@ -49,6 +49,10 @@ type DashboardHandler struct {
 	// request because the router is built before the app's OnStart hook starts
 	// the worker.
 	jailbreakSync *jailbreakSync
+	// tregLoginState is the in-flight treg device-code logins. Nil in
+	// production (the package-level store is used) and set by a test that
+	// wants isolation from the shared one.
+	tregLoginState *tregLoginStore
 	// ModelHealth is the automatic model-health loop. It is optional for the
 	// same reason Limiter is: a handler built outside a boot has none, and the
 	// operator-action recording the disabled-models write performs is skipped
@@ -138,6 +142,12 @@ func RegisterRoutes(r chi.Router, h *DashboardHandler) {
 		r.Delete("/providers/{id}", h.HandleDeleteConnection)
 		r.Post("/connections/{id}/test", h.HandleTestConnection)
 		r.Post("/providers/{id}/test", h.HandleTestConnection)
+		// treg device-code sign-in: start mints a pairing code, poll stores the
+		// resulting team token as a connection server-side (the token never
+		// reaches the browser). Kept beside the connection routes because it
+		// writes one.
+		r.Post("/providers/treg/login/start", h.HandleTregLoginStart)
+		r.Get("/providers/treg/login/poll", h.HandleTregLoginPoll)
 		r.Get("/providers/{id}/models", h.HandleGetConnectionModels)
 		r.Get("/providers/{id}/export-keys", h.HandleExportProviderKeys)
 		// Bulk removal for the rows the import path writes; the single-row form
