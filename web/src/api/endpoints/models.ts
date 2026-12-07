@@ -177,10 +177,15 @@ const modelsEndpoints = {
    * answers on /v1/systemone, and a chat probe on it returns 500. Omit `kind`
    * for a plain LLM model.
    */
-  testModel: (model: string, kind?: string) =>
+  /**
+   * Probe one model, optionally pinned to one stored account. The pin matters:
+   * "does this provider answer at all" hides the broken account the operator
+   * went looking for, so the per-account Test button sends connectionId.
+   */
+  testModel: (model: string, kind?: string, connectionId?: string) =>
     request<{ ok: boolean; error?: string; note?: string; latencyMs?: number; status?: number; blocked?: boolean; resetAt?: string }>('/api/models/test', {
       method: 'POST',
-      body: JSON.stringify({ model, kind }),
+      body: JSON.stringify({ model, kind, connectionId }),
     }),
 }
 

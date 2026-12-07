@@ -48,6 +48,11 @@ const (
 type testModelRequest struct {
 	Model string `json:"model"`
 	Kind  string `json:"kind"`
+	// ConnectionID pins the probe to one stored account. The dashboard's Test
+	// button uses it so an operator can ask "is THIS account alive?", not "does
+	// some account for this provider answer?" — the second question hides the
+	// broken one that sent them looking.
+	ConnectionID string `json:"connectionId"`
 }
 
 // HandleTestModel handles POST /api/models/test — the dashboard's per-model
@@ -74,7 +79,7 @@ func (h *MediaHandler) HandleTestModel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	handlerutil.WriteJSON(w, http.StatusOK, h.probeModel(r, req.Model, req.Kind))
+	handlerutil.WriteJSON(w, http.StatusOK, h.probeModelForConnection(r, req.Model, req.Kind, req.ConnectionID))
 }
 
 // ProbeModelForHealth runs one probe for the model-health scheduler.
@@ -100,6 +105,19 @@ func (h *MediaHandler) ProbeModelForHealth(ctx context.Context, model string) te
 // a verdict. A 200 is not a pass: a passthrough endpoint copies the upstream
 // status through, so a provider that answers 200 with an empty or error-shaped
 // body has to be read out of the payload, not the status line.
+// probeModelForConnection runs the probe with an optional account pin. The pin
+// travels on the request header the media lanes already honour, so a probe and
+// the real request resolve the same account.
+func (h *MediaHandler) probeModelForConnection(r *http.Request, model, kind, connectionID string) testModelResult {
+	if connectionID == "" {
+		return h.probeModel(r, model, kind)
+	}
+	pinned := r.Clone(r.Context())
+	pinned.Header.Set("x-connection-id", connectionID)
+	pinned.Header.Set("x-provider-connection-id", connectionID)
+	return h.probeModel(pinned, model, kind)
+}
+
 func (h *MediaHandler) probeModel(r *http.Request, model, kind string) testModelResult {
 	start := time.Now()
 	payload := probeFor(kind, model)
@@ -138,6 +156,10 @@ func (h *MediaHandler) dispatchProbe(rec *httptest.ResponseRecorder, probe *http
 		h.HandleVideoGenerations(rec, probe)
 	case "systemone":
 		h.HandleSystemone(rec, probe)
+	case "webSearch":
+		h.HandleSearch(rec, probe)
+	case "webFetch":
+		h.HandleWebFetch(rec, probe)
 	default:
 		h.ChatH.HandleChatCompletions(rec, probe)
 	}
@@ -150,7 +172,7 @@ func (h *MediaHandler) dispatchProbe(rec *httptest.ResponseRecorder, probe *http
 // upstream pingModelByKind, which probes an unrecognized kind as chat.
 func isProbeKind(kind string) bool {
 	switch kind {
-	case "", "llm", "embedding", "image", "tts", "stt", "video", "systemone":
+	case "", "llm", "embedding", "image", "tts", "stt", "video", "systemone", "webSearch", "webFetch":
 		return true
 	}
 	return false
@@ -172,6 +194,10 @@ func probePath(kind string) string {
 		return "/videos/generations"
 	case "systemone":
 		return "/systemone"
+	case "webSearch":
+		return "/v1/search"
+	case "webFetch":
+		return "/v1/web/fetch"
 	}
 	return "/chat/completions"
 }
@@ -188,6 +214,13 @@ type probePayload struct {
 // asks for nothing answers a working credential with a false failure.
 func probeFor(kind, model string) probePayload {
 	switch kind {
+	case "webSearch":
+		// A web lane probe is a real one-row search: the provider's lane
+		// answers 200 for an empty query too, so only a query that must produce
+		// a result tells a working account from a parked one.
+		return jsonProbe(map[string]any{"model": model, "query": "9router gateway", "max_results": 1})
+	case "webFetch":
+		return jsonProbe(map[string]any{"model": model, "url": "https://example.com", "format": "markdown"})
 	case "embedding":
 		return jsonProbe(map[string]any{"model": model, "input": "test"})
 	case "image", "video":
@@ -437,6 +470,14 @@ func verdictForKind(kind string, parsed probeBody, status int) testModelResult {
 		if !parsed.hasAnswers() {
 			return testModelResult{Status: status, Error: "Provider returned no answers for this model"}
 		}
+	case "webSearch":
+		if !parsed.hasSearchResults() {
+			return testModelResult{Status: status, Error: "The search lane returned no results"}
+		}
+	case "webFetch":
+		if !parsed.hasFetchContent() {
+			return testModelResult{Status: status, Error: "The fetch lane returned no page content"}
+		}
 	default:
 		return chatVerdict(parsed, status)
 	}
@@ -540,6 +581,37 @@ func (b probeBody) hasAudio() bool {
 		return len(bytes.TrimSpace(b.raw)) > 0
 	}
 	return b.fieldString("audio") != ""
+}
+
+// hasSearchResults reports the /v1/search shape: a non-empty results array. An
+// empty array is a miss, not a pass — the lane answered but found nothing, and
+// "found nothing" is the one outcome an operator must not read as healthy.
+func (b probeBody) hasSearchResults() bool {
+	items, ok := b.array("results")
+	if !ok {
+		return false
+	}
+	var rows []jsontext.Value
+	if json.Unmarshal(items, &rows) != nil {
+		return false
+	}
+	return len(rows) > 0
+}
+
+// hasFetchContent reports the /v1/web/fetch shape: a content block carrying
+// text. An empty extraction is a failure, not a pass.
+func (b probeBody) hasFetchContent() bool {
+	raw, ok := b.field("content")
+	if !ok {
+		return false
+	}
+	var content struct {
+		Text string `json:"text"`
+	}
+	if json.Unmarshal(raw, &content) == nil {
+		return strings.TrimSpace(content.Text) != ""
+	}
+	return strings.TrimSpace(b.fieldString("text")) != ""
 }
 
 func (b probeBody) hasText() bool {

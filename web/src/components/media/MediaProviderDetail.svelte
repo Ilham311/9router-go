@@ -465,6 +465,35 @@
     }
   }
 
+  // Per-account real-time test. Each row gets its own state so testing account
+  // two does not clear account one's verdict, and the probe is pinned to that
+  // row's connection: "the provider answers" is not the question an operator
+  // asks when one account looks wrong.
+  let connTestResults = $state<
+    Record<string, { state: 'running' | 'ok' | 'fail'; message?: string; latency?: number }>
+  >({})
+
+  async function testConnectionAccount(conn: ProviderConnection) {
+    const id = conn.id
+    connTestResults[id] = { state: 'running' }
+    const start = performance.now()
+    try {
+      const res = await api.testModel(webModelId(), kind, id)
+      connTestResults[id] = {
+        state: res.ok ? 'ok' : 'fail',
+        message: res.ok ? res.note || undefined : res.error || 'Failed',
+        latency: res.latencyMs ?? Math.round(performance.now() - start),
+      }
+      onRefresh()
+    } catch (err) {
+      connTestResults[id] = {
+        state: 'fail',
+        message: err instanceof Error ? err.message : String(err),
+        latency: Math.round(performance.now() - start),
+      }
+    }
+  }
+
   // Config attributes
   const FIELD_SCHEMA: Record<string, { label: string; format: (v: any) => string; isLink?: boolean; mono?: boolean }> = {
     mode: { label: 'Mode', format: (v) => v },
@@ -610,12 +639,35 @@
 
   let modelKeyId = $state('')
   let modelKeyHint = $state('')
+  // The operator may pick a key by hand; this flag stops the automatic pick
+  // from overwriting that choice on the next reactive pass.
+  let keyPickedByHand = $state(false)
+
+  function pickKeyById(id: string) {
+    const k = (apiKeys ?? []).find((key) => key.id === id)
+    if (!k?.key) return
+    activeApiKey = k.key
+    modelKeyId = k.id
+    keyPickedByHand = true
+    modelKeyHint = keyAdmitsModel(k, webModelId())
+      ? `Using "${k.name || k.id}" (chosen).`
+      : `"${k.name || k.id}" does not allow "${webModelId()}" — the request will be refused until you add it to that key's Model access.`
+  }
 
   $effect(() => {
     const model = webModelId()
     const keys = apiKeys ?? []
     if (keys.length === 0) return
-    const usable = keys.filter((k) => k.isActive === 1 && k.key && keyAdmitsModel(k, model))
+    if (keyPickedByHand) return
+
+    // Prefer a key that actually admits the model. "Alive" is not the only
+    // test: an unrestricted key, or one whose allowlist was never read, is a
+    // candidate; a restricted key must admit the lane id. Among candidates the
+    // most recently used one wins, because that is the key this install is
+    // actually spending, not the oldest row in the table.
+    const usable = keys
+      .filter((k) => k.isActive === 1 && k.key && keyAdmitsModel(k, model))
+      .sort((a, b) => (b.lastUsedAt ?? '').localeCompare(a.lastUsedAt ?? '') || (b.usedCount ?? 0) - (a.usedCount ?? 0))
     const chosen = usable[0]
     if (chosen?.key) {
       activeApiKey = chosen.key
@@ -623,10 +675,13 @@
       modelKeyHint = usable.length > 1 ? `${usable.length} keys allow this model; using "${chosen.name || chosen.id}".` : ''
       return
     }
-    // Nothing admits it: keep the first active key so the snippet still runs and
-    // the server can name the policy, and say why the choice is not a match.
+    // Nothing admits it: keep a usable key so the snippet still runs and the
+    // server can name the policy, and say why the choice is not a match.
     const fallback = keys.find((k) => k.isActive === 1 && k.key)
-    if (fallback?.key) activeApiKey = fallback.key
+    if (fallback?.key) {
+      activeApiKey = fallback.key
+      modelKeyId = fallback.id
+    }
     modelKeyHint = `No stored key allows "${model}". Add it to a key's Model access, or use a key without a restricted allowlist.`
   })
 
@@ -1021,6 +1076,18 @@
               <div class="flex items-center gap-1.5 shrink-0">
                 <button
                   type="button"
+                  onclick={() => testConnectionAccount(conn)}
+                  disabled={connTestResults[conn.id]?.state === 'running'}
+                  class="inline-flex items-center gap-1 px-2.5 py-1 text-xs rounded-lg border border-border hover:bg-surface-2 text-text-main transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-wait"
+                  title="Send one real request through THIS account"
+                >
+                  <span class="material-symbols-outlined text-sm {connTestResults[conn.id]?.state === 'running' ? 'animate-spin' : ''}">
+                    {connTestResults[conn.id]?.state === 'running' ? 'progress_activity' : 'play_arrow'}
+                  </span>
+                  Test
+                </button>
+                <button
+                  type="button"
                   onclick={() => handleOpenEditConn(conn)}
                   class="inline-flex items-center gap-1 px-2.5 py-1 text-xs rounded-lg border border-border hover:bg-surface-2 text-text-main transition-colors cursor-pointer"
                 >
@@ -1045,6 +1112,13 @@
                   {#if provider.id === 'treg'}
                     <span class="text-text-muted"> — remove this account, or add another treg account.</span>
                   {/if}
+                </p>
+              {/if}
+              {#if connTestResults[conn.id] && connTestResults[conn.id].state !== 'running'}
+                {@const t = connTestResults[conn.id]}
+                <p class="text-[11px] leading-relaxed sm:pl-14 {t.state === 'ok' ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-500'}">
+                  {t.state === 'ok' ? '✓ This account answered in ' : '✕ This account failed after '}
+                  {t.latency}ms{t.message ? ` — ${t.message}` : ''}
                 </p>
               {/if}
               </div>
@@ -1214,13 +1288,28 @@
       <div class="flex min-w-0 flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-3">
         <span class="w-full text-xs font-medium text-text-muted sm:w-20 sm:shrink-0">API Key</span>
         <div class="w-full min-w-0 flex-1">
-          <span class="px-3 py-1.5 text-sm font-mono text-text-main bg-sidebar rounded-lg truncate block">
-            {#if activeApiKey}
-              {activeApiKey.slice(0, 8) + '•'.repeat(Math.min(20, Math.max(0, activeApiKey.length - 8)))}
-            {:else}
+          {#if apiKeys && apiKeys.length > 0}
+            <!-- Pickable on purpose: the previous read-only span meant a key
+                 that cannot call this model could not be swapped from here,
+                 which is exactly when an operator needs to. The automatic pick
+                 already chooses a key that admits the model; this is the
+                 override for everything the allowlist cannot express. -->
+            <select
+              value={modelKeyId}
+              onchange={(e) => pickKeyById((e.currentTarget as HTMLSelectElement).value)}
+              class="w-full px-3 py-1.5 text-sm font-mono border border-border rounded-lg bg-background text-text-main focus:outline-none focus:border-primary"
+            >
+              {#each apiKeys.filter((k) => k.isActive === 1 && k.key) as k (k.id)}
+                <option value={k.id}>
+                  {k.name || k.id} — {k.access && k.access.restricted === true ? (keyAdmitsModel(k, webModelId()) ? 'allows this model' : 'does NOT allow this model') : 'unrestricted'}
+                </option>
+              {/each}
+            </select>
+          {:else}
+            <span class="px-3 py-1.5 text-sm font-mono text-text-main bg-sidebar rounded-lg truncate block">
               <span class="text-text-muted italic">No key configured</span>
-            {/if}
-          </span>
+            </span>
+          {/if}
           {#if modelKeyHint}
             <p class="mt-1 text-[11px] leading-relaxed {activeApiKey && !modelKeyHint.startsWith('No stored key') ? 'text-text-muted' : 'text-amber-600 dark:text-amber-400'}">
               {modelKeyHint}

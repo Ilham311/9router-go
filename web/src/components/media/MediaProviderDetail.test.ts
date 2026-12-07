@@ -118,3 +118,24 @@ describe('client matcher mirrors the server gate', () => {
     expect(VIEW_SRC).toContain('if (p === base) return true')
   })
 })
+
+describe('per-account key and test controls', () => {
+  it('lets the operator swap the key instead of showing a read-only span', () => {
+    expect(VIEW_SRC).toContain('function pickKeyById')
+    expect(VIEW_SRC).toContain('onchange={(e) => pickKeyById(')
+    // A hand-picked key must survive the next reactive pass.
+    expect(VIEW_SRC).toContain('if (keyPickedByHand) return')
+  })
+
+  it('prefers the key this install is actually spending', () => {
+    expect(VIEW_SRC).toContain("(b.lastUsedAt ?? '').localeCompare(a.lastUsedAt ?? '')")
+  })
+
+  it('tests one account, pinned, and shows that account result', () => {
+    expect(VIEW_SRC).toContain('async function testConnectionAccount')
+    expect(VIEW_SRC).toContain('api.testModel(webModelId(), kind, id)')
+    expect(VIEW_SRC).toContain("connTestResults[conn.id]?.state === 'running'")
+    expect(VIEW_SRC).toContain('This account answered in')
+    expect(VIEW_SRC).toContain('This account failed after')
+  })
+})

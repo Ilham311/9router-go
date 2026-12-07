@@ -37,7 +37,7 @@ func TestHandleTestModelLLMProbeKind(t *testing.T) {
 	defer cleanup()
 
 	priority := 1
-	if err := database.CreateProviderConnectionFull(context.Background(), 
+	if err := database.CreateProviderConnectionFull(context.Background(),
 		"conn-llm-kind", "testprov", "sk-test", "testconn", &priority,
 		`{"apiKey":"sk-test","baseUrl":"`+srv.URL+`"}`,
 	); err != nil {
@@ -115,6 +115,10 @@ func TestIsProbeKindAcceptsUpstreamKinds(t *testing.T) {
 		{kind: "stt", want: true},
 		{kind: "video", want: true},
 		{kind: "systemone", want: true},
+		// Web lanes were rejected outright, so the dashboard's Test button
+		// answered "unsupported model kind: webSearch" for every web provider.
+		{kind: "webSearch", want: true},
+		{kind: "webFetch", want: true},
 		{kind: "bogus", want: false},
 	}
 	for _, tt := range tests {
