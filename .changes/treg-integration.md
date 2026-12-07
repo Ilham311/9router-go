@@ -76,6 +76,16 @@ link, live poll, result) above the existing token field, which stays as the
 paste path. `MediaProviderDetail.test.ts` pins that neither the API module nor
 the view ever reads a `token` out of the sign-in answers.
 
+**Per-account testing and a swappable key.** The provider page now lets an
+operator pick the gateway key its snippets use (a selector showing, per key,
+whether it allows this model), and gives every connection row a **Test** button
+that sends one real request through *that* account and reports the latency or
+the failure inline. Two server fixes made it possible: `/api/models/test`
+rejected the web kinds outright (`unsupported model kind: webSearch`, verified
+against production), and its probe body was a chat body; web kinds now probe
+their own lane, an empty result set counts as a failure, and the request takes
+an optional `connectionId` so the probe is pinned to one account.
+
 **Docs.** `docs/TREG.md` gains a "gateway provider" section (where it appears,
 credential, multi-account, models, self-hosting); `skills/treg/SKILL.md` moves
 the provider placement to §1 ahead of the CLI install; `wiki/providers.md`
