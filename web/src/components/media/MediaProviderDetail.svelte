@@ -567,11 +567,67 @@
     }
   })
 
+  // Which stored key this card's snippets should use.
+  //
+  // The old rule took the first active key, which is fine until that key's
+  // allowlist excludes the model this card asks for: every snippet then fails
+  // with `403 ... not allowed to use model "treg/search"` even though another
+  // key on the same install is allowed to call it. Pick a key that actually
+  // admits the model this card is about, preferring an unrestricted one.
+  //
+  // The allowlist travels on the key list (`access`), so this costs no extra
+  // request. A key whose access is unknown is treated as a candidate rather
+  // than excluded — the gate is still the authority, and hiding a usable key
+  // would be worse than a snippet that fails on a policy the dashboard could
+  // not read.
+  function keyAdmitsModel(k: APIKey, model: string): boolean {
+    if (!k.access || k.access.restricted !== true) return true
+    const allow = k.access.allow ?? []
+    if (allow.length === 0) return false
+    const base = model.toLowerCase()
+    const provider = (provider.alias || provider.id).toLowerCase()
+    return allow.some((pattern) => {
+      const p = pattern.trim().toLowerCase()
+      if (!p || p.startsWith('!') || p.startsWith('-')) return false
+      if (p === '*') return true
+      if (!p.includes('*')) {
+        if (p === base) return true
+        // Mirror the server's lane rule: a bare provider entry covers its web
+        // lane ids (`treg` admits `treg/search`), because that is the only id
+        // /v1/models/web publishes for a web provider. Limited to the lane seats
+        // the gate recognises, and never applied to a chat model: an entry of
+        // "openai" must not widen into "openai/gpt-4o".
+        if (p !== provider) return false
+        const seat = base.startsWith(p + '/') ? base.slice(p.length + 1) : ''
+        return seat === 'search' || seat === 'fetch' || seat === 'scrape'
+      }
+      // Mirror the server's glob (cross-segment), so the pick here and the
+      // gate there cannot disagree about an obvious pattern.
+      const rx = new RegExp('^' + p.split('*').map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.*') + '$')
+      return rx.test(base) || rx.test(provider)
+    })
+  }
+
+  let modelKeyId = $state('')
+  let modelKeyHint = $state('')
+
   $effect(() => {
-    if (apiKeys && apiKeys.length > 0) {
-      const active = apiKeys.find((k) => k.isActive === 1 && k.key)
-      if (active?.key) activeApiKey = active.key
+    const model = webModelId()
+    const keys = apiKeys ?? []
+    if (keys.length === 0) return
+    const usable = keys.filter((k) => k.isActive === 1 && k.key && keyAdmitsModel(k, model))
+    const chosen = usable[0]
+    if (chosen?.key) {
+      activeApiKey = chosen.key
+      modelKeyId = chosen.id
+      modelKeyHint = usable.length > 1 ? `${usable.length} keys allow this model; using "${chosen.name || chosen.id}".` : ''
+      return
     }
+    // Nothing admits it: keep the first active key so the snippet still runs and
+    // the server can name the policy, and say why the choice is not a match.
+    const fallback = keys.find((k) => k.isActive === 1 && k.key)
+    if (fallback?.key) activeApiKey = fallback.key
+    modelKeyHint = `No stored key allows "${model}". Add it to a key's Model access, or use a key without a restricted allowlist.`
   })
 
   onMount(() => {
@@ -1165,6 +1221,11 @@
               <span class="text-text-muted italic">No key configured</span>
             {/if}
           </span>
+          {#if modelKeyHint}
+            <p class="mt-1 text-[11px] leading-relaxed {activeApiKey && !modelKeyHint.startsWith('No stored key') ? 'text-text-muted' : 'text-amber-600 dark:text-amber-400'}">
+              {modelKeyHint}
+            </p>
+          {/if}
         </div>
       </div>
 

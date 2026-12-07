@@ -86,3 +86,35 @@ describe('web lane model id', () => {
     expect(VIEW_SRC).toContain('${provider.alias || provider.id}/${webSeat}')
   })
 })
+
+describe('allowlist-aware key selection', () => {
+  it('picks a key that admits the model instead of the first active one', () => {
+    expect(VIEW_SRC).toContain('function keyAdmitsModel')
+    expect(VIEW_SRC).toContain('keys.filter((k) => k.isActive === 1 && k.key && keyAdmitsModel(k, model))')
+    // Unrestricted keys are candidates; a restricted key is judged on its list.
+    expect(VIEW_SRC).toContain("if (!k.access || k.access.restricted !== true) return true")
+  })
+
+  it('honours the same glob shape the server gate uses', () => {
+    expect(VIEW_SRC).toContain("p === '*'")
+    expect(VIEW_SRC).toContain("p.split('*')")
+  })
+
+  it('explains when no stored key allows the model', () => {
+    expect(VIEW_SRC).toContain('No stored key allows')
+    expect(VIEW_SRC).toContain('{modelKeyHint}')
+  })
+})
+
+describe('client matcher mirrors the server gate', () => {
+  it('covers web lane seats for a bare provider entry only', () => {
+    expect(VIEW_SRC).toContain("seat === 'search' || seat === 'fetch' || seat === 'scrape'")
+    expect(VIEW_SRC).toContain('if (p !== provider) return false')
+  })
+
+  it('never widens a chat provider entry into its catalogue', () => {
+    // An allowlist of "openai" must not admit "openai/gpt-4o" here either,
+    // or the card would pick a key the gate then refuses.
+    expect(VIEW_SRC).toContain('if (p === base) return true')
+  })
+})
