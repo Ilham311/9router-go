@@ -36,6 +36,15 @@ var quotaExhaustedPatterns = []string{
 	"billing required",
 	"payment required",
 	"balance=0",
+	// treg returns a machine code rather than prose:
+	// {"detail":{"error":"insufficient_balance"}} / "funds_required".
+	// Without these the dashboard's status derivation saw an unrecognised 402
+	// and kept the spent account looking healthy.
+	`"error":"insufficient_balance"`,
+	`"error":"funds_required"`,
+	`"error":"own_key_required"`,
+	"insufficient_balance",
+	"funds_required",
 	// CodeBuddy words a spent model quota as a frequency limit and states when
 	// it resets: "usage exceeds frequency limit ... reset at <timestamp>". It is
 	// not a transient throttle, so it belongs with the exhausted budgets rather

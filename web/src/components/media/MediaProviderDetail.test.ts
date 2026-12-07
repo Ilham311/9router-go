@@ -14,6 +14,8 @@ import { join } from 'node:path'
 
 const VIEW_SRC = readFileSync(join(import.meta.dirname, 'MediaProviderDetail.svelte'), 'utf8')
 const API_SRC = readFileSync(join(import.meta.dirname, '..', '..', 'api', 'endpoints', 'connections.ts'), 'utf8')
+const API_TYPES = readFileSync(join(import.meta.dirname, '..', '..', 'api', 'types.ts'), 'utf8')
+const RUNTIME_SRC = readFileSync(join(import.meta.dirname, '..', '..', 'api', 'runtime.ts'), 'utf8')
 
 describe('treg device-code sign-in', () => {
   it('starts and polls through the two endpoints, encoded', () => {
@@ -41,5 +43,28 @@ describe('treg device-code sign-in', () => {
     expect(startAnswer).not.toContain('token')
     expect(pollAnswer.slice(0, pollAnswer.indexOf('}'))).not.toContain('token:')
     expect(VIEW_SRC).not.toContain('tregFlow.token')
+  })
+})
+
+describe('spent-account visibility', () => {
+  it('prefers the server verdict over testStatus and marks a spent balance for removal', () => {
+    // testStatus stays "active" for a parked account; effectiveStatus is the
+    // field that says it cannot serve.
+    expect(VIEW_SRC).toContain('conn.effectiveStatus || conn.testStatus')
+    expect(VIEW_SRC).toContain("status === 'quota_exhausted'")
+    expect(VIEW_SRC).toContain("label: 'saldo habis'")
+    expect(VIEW_SRC).toContain('needsAction: true')
+  })
+
+  it('renders the status badge and a Remove account action', () => {
+    expect(VIEW_SRC).toContain('{@const state = connState(conn)}')
+    expect(VIEW_SRC).toContain('{state.label}')
+    expect(VIEW_SRC).toContain("state.needsAction ? 'Remove account' : 'Delete'")
+  })
+
+  it('carries the server-derived fields through the API layer', () => {
+    expect(API_TYPES).toContain('effectiveStatus?: string | null')
+    expect(API_TYPES).toContain('isEffectivelyActive?: boolean')
+    expect(RUNTIME_SRC).toContain("stringField(wire, 'effectiveStatus')")
   })
 })

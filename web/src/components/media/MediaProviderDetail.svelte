@@ -205,6 +205,49 @@
   // Non-null while a reorder request is in flight.
   let reorderingConnId = $state<string | null>(null)
 
+  // The server's own verdict for this row. testStatus alone says "was this key
+  // ever rejected", not "can it serve right now": a spent balance keeps
+  // testStatus=active and parks the account, which is exactly the "saldo habis
+  // tapi masih nyantol" case. Prefer effectiveStatus and fall back to
+  // testStatus for older servers.
+  function connState(conn: ProviderConnection): {
+    label: string
+    cls: string
+    detail: string
+    needsAction: boolean
+  } {
+    const status = (conn.effectiveStatus || conn.testStatus || '').toLowerCase()
+    const lastError = conn.lastError || ''
+    if (status === 'quota_exhausted') {
+      return {
+        label: 'saldo habis',
+        cls: 'bg-red-500/10 text-red-500 border-red-500/30',
+        detail: lastError || 'Credit or balance is spent — top up in treg.to, or delete this account.',
+        needsAction: true,
+      }
+    }
+    if (status === 'rate_limited') {
+      return {
+        label: 'cooldown',
+        cls: 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/30',
+        detail: lastError || 'Temporarily throttled; it retries on its own.',
+        needsAction: false,
+      }
+    }
+    if (status === 'error' || status === 'expired' || status === 'unavailable' || status === 'reauth_required') {
+      return {
+        label: status === 'expired' ? 'expired' : 'error',
+        cls: 'bg-red-500/10 text-red-500 border-red-500/30',
+        detail: lastError || 'This account is not serving.',
+        needsAction: true,
+      }
+    }
+    if (status === 'disabled' || conn.isActive !== 1) {
+      return { label: 'disabled', cls: 'bg-surface-2 text-text-muted border-border', detail: '', needsAction: false }
+    }
+    return { label: 'ok', cls: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20', detail: '', needsAction: false }
+  }
+
   function isConnKindActive(conn: ProviderConnection): boolean {
     if (conn.isActive !== 1) return false
     if (conn.mediaEnabled === false || conn.isMediaActive === false) return false
@@ -855,7 +898,9 @@
           {#each providerConns as conn, idx (conn.id)}
             {@const isLocked = conn.isActive !== 1}
             {@const isKindActive = isConnKindActive(conn)}
-            <div class="flex flex-col gap-2 p-3 rounded-lg border border-border bg-sidebar/50 sm:flex-row sm:items-center sm:justify-between">
+            {@const state = connState(conn)}
+            <div class="flex flex-col gap-2 p-3 rounded-lg border bg-sidebar/50 {state.needsAction ? 'border-red-500/30' : 'border-border'}">
+              <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
               <div class="flex items-center gap-2 min-w-0">
                 <div class="flex flex-col items-center gap-0.5 shrink-0">
                   <button
@@ -889,6 +934,12 @@
                   {isLocked ? 'locked' : isKindActive ? 'active' : 'disabled'}
                 </button>
                 <span class="text-xs text-text-muted font-mono">#{idx + 1}</span>
+                <span
+                  class="px-2 py-0.5 rounded text-[11px] font-semibold border {state.cls}"
+                  title={state.detail}
+                >
+                  {state.label}
+                </span>
               </div>
               <div class="flex items-center gap-1.5 shrink-0">
                 <button
@@ -902,11 +953,23 @@
                 <button
                   type="button"
                   onclick={() => handleDeleteConn(conn.id)}
-                  class="inline-flex items-center gap-1 px-2.5 py-1 text-xs rounded-lg border border-red-500/20 text-red-500 hover:bg-red-500/10 transition-colors cursor-pointer"
+                  class="inline-flex items-center gap-1 px-2.5 py-1 text-xs rounded-lg border transition-colors cursor-pointer {state.needsAction
+                    ? 'border-red-500/40 bg-red-500/10 text-red-500 hover:bg-red-500/20 font-semibold'
+                    : 'border-red-500/20 text-red-500 hover:bg-red-500/10'}"
+                  title={state.needsAction ? 'Delete this account and add another, or sign in with a different treg account' : 'Delete connection'}
                 >
                   <span class="material-symbols-outlined text-sm">delete</span>
-                  Delete
+                  {state.needsAction ? 'Remove account' : 'Delete'}
                 </button>
+              </div>
+              {#if state.needsAction && state.detail}
+                <p class="text-[11px] leading-relaxed text-red-500/90 sm:pl-14">
+                  {state.detail}
+                  {#if provider.id === 'treg'}
+                    <span class="text-text-muted"> — remove this account, or add another treg account.</span>
+                  {/if}
+                </p>
+              {/if}
               </div>
             </div>
           {/each}

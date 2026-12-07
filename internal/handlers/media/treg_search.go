@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"9router/proxy/internal/constants"
+	"9router/proxy/internal/db"
 	"9router/proxy/internal/handlers/chat"
 	"9router/proxy/internal/handlerutil"
 	"9router/proxy/internal/log"
@@ -105,6 +106,32 @@ func tregAuthHeader() (header, scheme string) {
 		return cfg.AuthHeader, cfg.AuthScheme
 	}
 	return "X-Treg-Token", "raw"
+}
+
+// tregParkConnection records why a treg account was parked and, for a spent
+// balance, sets the ACCOUNT-wide quota cooldown as well as the per-model lock.
+//
+// Two separate gaps made a broke account look healthy:
+//   - only LockConnectionModel was written, so the dashboard had no lastError
+//     to read and fell back to the (still green) testStatus; and
+//   - the lock was model-scoped, so /v1/search and /v1/web/fetch each parked
+//     only their own lane's model while the account stayed selectable.
+//
+// A spent balance is account-wide by nature: top-up fixes it, a different model
+// does not. So the same message the error classifier used to reach
+// QuotaExhaustedCooldownMs is what the status derivation reads back
+// (LooksLikeQuotaExhausted), and it is written on every failure — quota or not —
+// so the dashboard can tell "wait a bit" from "top up".
+func tregParkConnection(repo *db.Repo, r *http.Request, connID, model string, classification providers.ErrorClassification, status int, errText string) {
+	cooldownSec := max(classification.CooldownMs/1000, 1)
+	_ = repo.LockConnectionModel(r.Context(), connID, model, cooldownSec, classification.NewBackoffLevel)
+	// Recording the error is what makes it visible: without it the dashboard
+	// keeps rendering the previous (healthy) testStatus next to a parked row.
+	_ = repo.RecordConnectionScopedError(r.Context(), connID, model, "treg-web", status, errText, classification.NewBackoffLevel)
+	if providers.LooksLikeQuotaExhausted(errText) {
+		until := time.Now().UTC().Add(time.Duration(cooldownSec) * time.Second)
+		_ = repo.LockConnectionRateLimit(r.Context(), connID, until, classification.NewBackoffLevel, status, errText)
+	}
 }
 
 // tregToken normalises a pasted credential. The token treg itself hands out is
@@ -257,9 +284,8 @@ func (h *MediaHandler) tryTregSearchConn(w http.ResponseWriter, r *http.Request,
 		}
 		classification := providers.ClassifyErrorForProvider(resp.StatusCode, errText, backoff, "treg", errBody)
 		if classification.ShouldFallback && h.Repo != nil && !handlerutil.IsProbeContext(r.Context()) {
-			cooldownSec := max(classification.CooldownMs/1000, 1)
-			_ = h.Repo.LockConnectionModel(r.Context(), conn.ID, model, cooldownSec, classification.NewBackoffLevel)
-			log.Warn("search", "treg account locked, trying next", "conn", conn.ID[:min(8, len(conn.ID))], "status", resp.StatusCode, "cooldown_s", cooldownSec)
+			tregParkConnection(h.Repo, r, conn.ID, model, classification, resp.StatusCode, errText)
+			log.Warn("search", "treg account locked, trying next", "conn", conn.ID[:min(8, len(conn.ID))], "status", resp.StatusCode, "cooldown_s", classification.CooldownMs/1000)
 		}
 		return &searchUpstreamError{Status: resp.StatusCode, Message: fmt.Sprintf("treg upstream error (status %d): %s", resp.StatusCode, errText), Retryable: classification.ShouldFallback}
 	}
@@ -495,9 +521,8 @@ func (h *MediaHandler) tryTregFetchConn(w http.ResponseWriter, r *http.Request, 
 		}
 		classification := providers.ClassifyErrorForProvider(resp.StatusCode, errText, backoff, "treg", errBody)
 		if classification.ShouldFallback && h.Repo != nil && !handlerutil.IsProbeContext(r.Context()) {
-			cooldownSec := max(classification.CooldownMs/1000, 1)
-			_ = h.Repo.LockConnectionModel(r.Context(), conn.ID, model, cooldownSec, classification.NewBackoffLevel)
-			log.Warn("fetch", "treg account locked, trying next", "conn", conn.ID[:min(8, len(conn.ID))], "status", resp.StatusCode, "cooldown_s", cooldownSec)
+			tregParkConnection(h.Repo, r, conn.ID, model, classification, resp.StatusCode, errText)
+			log.Warn("fetch", "treg account locked, trying next", "conn", conn.ID[:min(8, len(conn.ID))], "status", resp.StatusCode, "cooldown_s", classification.CooldownMs/1000)
 		}
 		return &searchUpstreamError{Status: resp.StatusCode, Message: fmt.Sprintf("treg upstream error (status %d): %s", resp.StatusCode, errText), Retryable: classification.ShouldFallback}
 	}

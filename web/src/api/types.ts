@@ -31,6 +31,17 @@ export interface ProviderConnection {
   /** Masked hint of the stored credential; the raw secret is never listed. */
   apiKeyMasked?: string
   testStatus?: string | null
+  /**
+   * Server-derived status: testStatus narrowed by a live cooldown and the
+   * stored lastError, using the same vocabulary the request path uses
+   * ("active", "rate_limited", "quota_exhausted", "error", "disabled").
+   * A spent balance reads `quota_exhausted` even while testStatus still says
+   * active, which is what makes a broke account visible instead of green.
+   */
+  effectiveStatus?: string | null
+  isEffectivelyActive?: boolean
+  /** Badge variant the server picked: success | warn | error | default. */
+  statusVariant?: string
   lastError?: string | null
   lastErrorModel?: string | null
   lastErrorSource?: 'chat' | null

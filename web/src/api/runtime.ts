@@ -228,5 +228,11 @@ export function normalizeConnection(c: ProviderConnection): ProviderConnection {
     expiresAt: stringField(parsed, 'expiresAt'),
     lastErrorModel: stringField(parsed, 'lastErrorModel') ?? stringField(wire, 'lastErrorModel'),
     lastErrorSource: stringField(parsed, 'lastErrorSource') ?? stringField(wire, 'lastErrorSource'),
+    // Server-derived status, carried through verbatim so the badge cannot drift
+    // from the request path's verdict.
+    effectiveStatus: stringField(wire, 'effectiveStatus') ?? null,
+    statusVariant: stringField(wire, 'statusVariant') || undefined,
+    isEffectivelyActive:
+      typeof wire.isEffectivelyActive === 'boolean' ? wire.isEffectivelyActive : undefined,
   } as ProviderConnection
 }

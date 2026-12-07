@@ -107,6 +107,17 @@ var ErrorRules = []ErrorRule{
 	// the spent account was re-dialled all window. The allowance is spent for
 	// days, which is what this cooldown family is for.
 	{Text: "free allowance", CooldownMs: QuotaExhaustedCooldownMs, Quota: true},
+	// treg answers a spent team balance with 402 and a machine code in
+	// `detail.error`, not prose: {"detail":{"error":"insufficient_balance",...}}
+	// or {"detail":{"error":"funds_required"}}. Without these the 402 fell to
+	// the generic 2-minute status rule, so a spent account re-dialled every two
+	// minutes forever and the dashboard kept reporting it as connected — the
+	// "saldo habis tapi masih nyantol" report. Route caps (route_max_cost) are
+	// explicitly NOT quota: raising the ceiling fixes those, and parking the
+	// account for an hour would be wrong.
+	{Provider: "treg", Text: `"error":"insufficient_balance"`, CooldownMs: QuotaExhaustedCooldownMs, Quota: true},
+	{Provider: "treg", Text: `"error":"funds_required"`, CooldownMs: QuotaExhaustedCooldownMs, Quota: true},
+	{Provider: "treg", Text: `"error":"own_key_required"`, CooldownMs: QuotaExhaustedCooldownMs, Quota: true},
 
 	// --- Text-based rules (checked first, order = priority) ---
 	// Intl gateway blocks affect the account/IP, so let the connection back

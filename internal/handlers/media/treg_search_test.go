@@ -7,9 +7,11 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"9router/proxy/internal/db"
 	"9router/proxy/internal/handlers/chat"
+	"9router/proxy/internal/providers"
 )
 
 // The treg lane's two jobs are (a) speaking treg's REST contract correctly —
@@ -417,5 +419,59 @@ func TestTregScrapeReachesFetchLane(t *testing.T) {
 	}
 	if gotPath != "/call/tinyfish.web.fetch" {
 		t.Fatalf("scrape dialled %q; it must reach the treg fetch lane", gotPath)
+	}
+}
+
+// TestTregSearch_SpentBalanceParksAccountAccountWide pins the fix for a broke
+// account staying "connected": a 402 spent-balance refusal must record the
+// lastError, set the per-model lock AND the account-wide quota cooldown, so the
+// dashboard can read quota_exhausted and the next request skips the account
+// instead of re-dialling it every two minutes.
+func TestTregSearch_SpentBalanceParksAccountAccountWide(t *testing.T) {
+	database, cleanup := setupMultimodalTestDB(t)
+	defer cleanup()
+	repo := db.NewRepo(database)
+
+	mockUpstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusPaymentRequired)
+		json.MarshalWrite(w, map[string]any{"detail": map[string]any{
+			"error":         "insufficient_balance",
+			"balance_micro": 0,
+			"topup_url":     "https://treg.to/billing",
+		}})
+	}))
+	defer mockUpstream.Close()
+
+	connData, _ := json.Marshal(map[string]any{"apiKey": "eyJbroke", "baseUrl": mockUpstream.URL, "allowPrivateNetworking": true})
+	if _, err := database.Exec(`INSERT INTO providerConnections (id, provider, authType, name, priority, isActive, data, createdAt, updatedAt) VALUES
+		('conn-treg-broke', 'treg', 'apikey', 'broke team', 1, 1, ?, '2026-07-18T00:00:00Z', '2026-07-18T00:00:00Z')`, string(connData)); err != nil {
+		t.Fatalf("seed connection: %v", err)
+	}
+
+	chatH := chat.NewChatHandler(repo, nil)
+	mediaH := NewMediaHandler(repo, nil, chatH)
+	body := `{"query":"anything"}`
+	req := httptest.NewRequest(http.MethodPost, "/v1/search", strings.NewReader(body))
+	rec := httptest.NewRecorder()
+
+	err := mediaH.handleTregSearch(rec, req, []byte(body), &chat.ModelInfo{Provider: "treg", Model: "treg"})
+	if err == nil {
+		t.Fatalf("a spent balance must surface as an error, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	conns, readErr := repo.GetProviderConnections("treg", true)
+	if readErr != nil || len(conns) != 1 {
+		t.Fatalf("read connections: %v (%d rows)", readErr, len(conns))
+	}
+	c := conns[0]
+	if !strings.Contains(c.Data, "insufficient_balance") {
+		t.Errorf("the refusal was not recorded on the connection, so the dashboard cannot show it: %s", c.Data)
+	}
+	if !providers.LooksLikeQuotaExhausted(c.Data) {
+		t.Errorf("the stored error must read as quota_exhausted, got %s", c.Data)
+	}
+	if until, locked := db.ConnectionCooldownUntil(c.Data); !locked || until.Before(time.Now()) {
+		t.Errorf("a spent balance must set the account-wide cooldown, got until=%v locked=%v", until, locked)
 	}
 }
