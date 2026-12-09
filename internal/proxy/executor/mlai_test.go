@@ -55,10 +55,14 @@ type fakeMLAIDoer struct {
 	// to status/body.
 	statuses []int
 	bodies   [][]byte
+	// sent records the request body of each call, so a test can assert on what
+	// the gateway actually asked the upstream for.
+	sent [][]byte
 }
 
-func (f *fakeMLAIDoer) do(_ context.Context, method, rawURL string, headers map[string]string, _ []byte) (int, []byte, error) {
+func (f *fakeMLAIDoer) do(_ context.Context, method, rawURL string, headers map[string]string, reqBody []byte) (int, []byte, error) {
 	f.calls = append(f.calls, method+" "+rawURL)
+	f.sent = append(f.sent, reqBody)
 	if f.err != nil {
 		return 0, nil, f.err
 	}
@@ -86,7 +90,7 @@ func TestStartMLAIRunShapesRequestAndParsesGateway(t *testing.T) {
 	})
 	f := &fakeMLAIDoer{status: 200, body: body}
 
-	run, err := StartMLAIRun(context.Background(), f.do, "mlaid_dev", "pixis-opus", "~/proj", "proj-1")
+	run, err := StartMLAIRun(context.Background(), f.do, "conn:1", "mlaid_dev", "pixis-opus", "~/proj", "proj-1")
 	if err != nil {
 		t.Fatalf("StartMLAIRun: %v", err)
 	}
@@ -262,6 +266,53 @@ func TestNewMLAIProjectIDShape(t *testing.T) {
 	}
 }
 
+// mlai-proxy keeps one project per folder in projects.json, so every run in a
+// folder belongs to the same upstream project. The port minted a fresh random
+// id per run, which made each run its own project. The derived id must be
+// stable for one account+folder, differ per folder, and differ per account even
+// when two connections pin the same folder string.
+func TestMLAIProjectIDIsStablePerAccountAndFolder(t *testing.T) {
+	a := MLAIProjectIDFor("conn:1", "/home/u/proj")
+	if b := MLAIProjectIDFor("conn:1", "/home/u/proj"); a != b {
+		t.Fatalf("same account+folder produced two ids: %q vs %q", a, b)
+	}
+	if c := MLAIProjectIDFor("conn:1", "/home/u/other"); a == c {
+		t.Error("two folders collapsed to one project")
+	}
+	if d := MLAIProjectIDFor("conn:2", "/home/u/proj"); a == d {
+		t.Error("two accounts share a project on the same folder string")
+	}
+	if len(a) != 36 || strings.Count(a, "-") != 4 || strings.Index(a, "-") != 8 {
+		t.Errorf("derived id %q is not uuid-shaped", a)
+	}
+	// Version 5 and the RFC 4122 variant, so the upstream reads a normal uuid.
+	if a[14] != '5' || (a[19] != '8' && a[19] != '9' && a[19] != 'a' && a[19] != 'b') {
+		t.Errorf("derived id %q is not a v5-shaped uuid", a)
+	}
+}
+
+// StartMLAIRun must send the derived project id when the caller names none, so
+// the run joins the folder's existing project instead of opening a new one.
+func TestStartMLAIRunSendsDerivedProjectWhenUnset(t *testing.T) {
+	f := &fakeMLAIDoer{status: 200, body: []byte(`{"token":"` +
+		mlaiTestJWT(map[string]any{"exp": 4102444800000}) + `","model":{"id":"mlai-code"}}`)}
+	if _, err := StartMLAIRun(context.Background(), f.do, "conn:1", "mlaid_dev", "pixis", "/proj", ""); err != nil {
+		t.Fatalf("StartMLAIRun: %v", err)
+	}
+	if len(f.sent) != 1 {
+		t.Fatalf("sent %d requests, want 1", len(f.sent))
+	}
+	var sent struct {
+		Project string `json:"project"`
+	}
+	if err := json.Unmarshal(f.sent[0], &sent); err != nil {
+		t.Fatalf("decode request body: %v", err)
+	}
+	if want := MLAIProjectIDFor("conn:1", "/proj"); sent.Project != want {
+		t.Errorf("project = %q, want the derived %q", sent.Project, want)
+	}
+}
+
 func TestMLAIUpstreamMessageExtractsError(t *testing.T) {
 	body := []byte(`{"error":{"message":"run_token_invalid","type":"authentication_error"}}`)
 	if got := mlaiUpstreamMessage(body); got != "run_token_invalid" {
@@ -274,7 +325,7 @@ func TestMLAIUpstreamMessageExtractsError(t *testing.T) {
 
 func TestStartMLAIRunReportsStatusFailure(t *testing.T) {
 	f := &fakeMLAIDoer{status: 402, body: []byte(`{"error":{"message":"frontier_credits_required"}}`)}
-	_, err := StartMLAIRun(context.Background(), f.do, "dev", "gpt-6-astra", "~", "p")
+	_, err := StartMLAIRun(context.Background(), f.do, "conn:1", "dev", "gpt-6-astra", "~", "p")
 	if err == nil || !strings.Contains(err.Error(), "402") {
 		t.Errorf("err = %v, want a 402 report", err)
 	}
@@ -282,7 +333,7 @@ func TestStartMLAIRunReportsStatusFailure(t *testing.T) {
 
 func TestStartMLAIRunReportsMissingToken(t *testing.T) {
 	f := &fakeMLAIDoer{status: 200, body: []byte(`{}`)}
-	_, err := StartMLAIRun(context.Background(), f.do, "dev", "pixis", "~", "p")
+	_, err := StartMLAIRun(context.Background(), f.do, "conn:1", "dev", "pixis", "~", "p")
 	if err == nil || !strings.Contains(err.Error(), "no token") {
 		t.Errorf("err = %v, want a missing-token report", err)
 	}

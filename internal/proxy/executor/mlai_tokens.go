@@ -152,12 +152,17 @@ type mlaiRunResponse struct {
 }
 
 // StartMLAIRun trades a device token for a run token bound to model.
-func StartMLAIRun(ctx context.Context, do MLAIDoer, deviceToken, model, folder, project string) (mlaiRun, error) {
+//
+// scope identifies the account for the project id: mlai-proxy is single-user
+// and keys its projects by folder alone, but the gateway holds several ML AI
+// connections, so the folder string alone would let two accounts share a
+// project. Pass the same scope ResolveMLAIRun uses.
+func StartMLAIRun(ctx context.Context, do MLAIDoer, scope, deviceToken, model, folder, project string) (mlaiRun, error) {
 	if strings.TrimSpace(folder) == "" {
 		folder = MLAIDefaultFolder
 	}
 	if strings.TrimSpace(project) == "" {
-		project = NewMLAIProjectID()
+		project = MLAIProjectIDFor(scope, folder)
 	}
 	var payload mlaiRunStartBody
 	payload.Action = "start"
@@ -234,7 +239,7 @@ func ResolveMLAIRun(ctx context.Context, do MLAIDoer, scope, deviceToken, model,
 		}
 	}
 
-	run, err := StartMLAIRun(ctx, do, deviceToken, model, folder, "")
+	run, err := StartMLAIRun(ctx, do, scope, deviceToken, model, folder, "")
 	if err != nil {
 		return mlaiRun{}, err
 	}
@@ -326,9 +331,32 @@ func ResetMLAIRuns() {
 	mlaiMu.Unlock()
 }
 
-// NewMLAIProjectID returns a random RFC-4122-shaped id. mlai-proxy persists one
-// uuid per folder in projects.json; the upstream only needs it stable enough to
-// group runs, so a per-run random id is sufficient and needs no state file.
+// mlaiProjectNamespace is the UUIDv5-style namespace for derived project ids.
+// A fixed constant: changing it would orphan every project the upstream has
+// already grouped under the old ids.
+const mlaiProjectNamespace = "6d6c6169-7072-6f6a-6563-742d69643100"
+
+// MLAIProjectIDFor derives the stable project id for one account's folder.
+//
+// mlai-proxy keeps one uuid per folder in projects.json, so all runs in a
+// folder land in the same upstream project. The port sent a fresh random id on
+// every run instead, which made each run its own project and multiplied the
+// sessions the platform sees. Deriving the id from (account, folder) gives the
+// same "one project per folder" grouping without a state file, and keeps two
+// accounts' identical folder strings apart — a gateway holds several ML AI
+// connections, mlai-proxy never did.
+func MLAIProjectIDFor(scope, folder string) string {
+	sum := sha256.Sum256([]byte(mlaiProjectNamespace + "|" + scope + "|" + folder))
+	var b [16]byte
+	copy(b[:], sum[:16])
+	b[6] = (b[6] & 0x0f) | 0x50 // version 5 (name-based, SHA-256 here)
+	b[8] = (b[8] & 0x3f) | 0x80 // RFC 4122 variant
+	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
+}
+
+// NewMLAIProjectID returns a random RFC-4122-shaped id. It is the fallback for
+// a caller with no folder to key on; normal runs use MLAIProjectIDFor so a
+// folder maps to one project the way mlai-proxy's projects.json does.
 func NewMLAIProjectID() string {
 	var b [16]byte
 	if _, err := rand.Read(b[:]); err != nil {
